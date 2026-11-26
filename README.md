@@ -1,4 +1,4 @@
-# GameOps Agent — V0.1 独立验证版
+# GameOps Agent — V0.2.1.1 独立验证版
 
 小轩游戏工作室：浏览器优先的运营工作流。当前是独立的 Python 工具，不依赖 TRAE、MCP 或任何大模型供应商。**不是已联通真实平台的自动运营机器人。**
 
@@ -63,3 +63,7 @@ python -m gameops browse xiaohongshu https://www.xiaohongshu.com/
 ## V0.2.1 更新
 
 浏览器支持独立会话与公开候选链接发现；现有 browse 命令兼容。详见 `docs/V0.2.1.md`。
+
+## V0.2.1.1 Windows Runtime
+
+首次克隆仓库后双击 `install.cmd`；双击 `doctor.cmd`，选择 Y 执行公开平台只读探测，N 仅本地检查。将 `runtime/doctor.json` 单独发给开发者（先检查报告）。`test.cmd` 回归测试，`update.cmd` 仅安全快进更新。无需 TRAE。详见 [Runtime 使用说明](docs/V0.2.1.1.md)。真实平台仍待在允许访问的环境验收。

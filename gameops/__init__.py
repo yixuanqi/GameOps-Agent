@@ -1,1 +1,2 @@
-"""Browser-first community operations workflow, v0.2.1."""
+"""Browser-first community operations workflow."""
+__version__ = "0.2.1.1"
