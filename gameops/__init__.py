@@ -1,1 +1,1 @@
-"""Browser-first community operations workflow, v0.1.0."""
+"""Browser-first community operations workflow, v0.2.1."""

@@ -59,3 +59,7 @@ python -m gameops browse xiaohongshu https://www.xiaohongshu.com/
 - 不以逐字输入、随机行为、指纹伪装等方式绕过平台反自动化机制；不刷评论、不冒充玩家、不未经允许推销。发布由用户确认，合规能力需逐平台验证。
 
 参见 `docs/ACCEPTANCE.md`：实测记录、下一阶段验收门槛。
+
+## V0.2.1 更新
+
+浏览器支持独立会话与公开候选链接发现；现有 browse 命令兼容。详见 `docs/V0.2.1.md`。
