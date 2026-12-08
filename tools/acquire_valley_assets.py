@@ -9,6 +9,7 @@ nature_url='https://github.com/WaviestSun/atelier-packs/releases/download/packs-
 nature_expected='fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d'
 nature_source='https://kenney.nl/assets/nature-kit'
 kay_url='https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0.git'
+kay_revision='b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07'
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 def normalize(s): return re.sub(r'[^a-z0-9]','',s.lower())
 def gltf_json(p):
@@ -25,8 +26,8 @@ def license_text(base, name):
             shutil.copyfile(p,licenses/(name+'.txt'))
             return
     raise RuntimeError('No CC0 license in '+name+' '+str(candidates))
-def select(base, patterns):
-    models=sorted((p for p in base.rglob('*') if p.is_file() and p.suffix.lower() in ('.glb','.gltf')), key=lambda p:(p.suffix.lower()!='.glb',len(str(p)),str(p)))
+def select(base, patterns, exclude=()):
+    models=sorted((p for p in base.rglob('*') if p.is_file() and p.suffix.lower() in ('.glb','.gltf') and not any(bad in normalize(p.stem) for bad in exclude)), key=lambda p:(p.suffix.lower()!='.glb',len(str(p)),str(p)))
     for pattern in patterns:
         exact=[p for p in models if normalize(p.stem)==normalize(pattern)]
         if exact:return exact[0]
@@ -36,7 +37,7 @@ def select(base, patterns):
     raise RuntimeError('Missing models: '+str(patterns)+' inventory: '+str([p.name for p in models][:400]))
 rows=[]; catalog={}
 def stage(base, pack, source, revision, role, patterns):
-    p=select(base,patterns); doc=gltf_json(p)
+    p=select(base,patterns,('spike','trap') if role=='floor' else ()); doc=gltf_json(p)
     # Preserve asset-relative paths and dependency paths (only referenced binary/texture data).
     dest=out/pack/p.relative_to(base); dest.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(p,dest)
@@ -73,8 +74,12 @@ with tempfile.TemporaryDirectory() as tmp:
         'rock_c':['rock_tallB','rock_tallA','rock_largeC'],
     }.items():stage(nature,'kenney',nature_source+' | '+nature_url,nrev,role,pats)
     kay=tmp/'kay'
-    subprocess.run(['git','clone','--depth','1',kay_url,str(kay)],check=True,timeout=120)
+    subprocess.run(['git','init',str(kay)],check=True)
+    subprocess.run(['git','-C',str(kay),'remote','add','origin',kay_url],check=True)
+    subprocess.run(['git','-C',str(kay),'fetch','--depth','1','origin',kay_revision],check=True,timeout=120)
+    subprocess.run(['git','-C',str(kay),'checkout','--detach','FETCH_HEAD'],check=True)
     krev=subprocess.check_output(['git','-C',str(kay),'rev-parse','HEAD'],text=True).strip()
+    assert krev==kay_revision
     license_text(kay,'kaykit')
     for role,pats in {'pillar':['pillar','column'], 'arch':['wall_arch','arch'], 'wall':['wall_broken','wall'], 'floor':['floor_tile','floor']}.items():
         stage(kay,'kaykit',kay_url,krev,role,pats)
