@@ -51,16 +51,16 @@ func make_rock(packed:PackedScene,z:float,side:float,offset:float,height:float)-
 	var x:=Water.center(z)+side*offset
 	var n:=packed.instantiate() as Node3D
 	add_child(n)
-	var b:AABB=world.bounds(n)
+	var b:AABB=world.call("bounds",n)
 	if b.size.y<0.001:
 		n.queue_free();return
 	n.scale=Vector3.ONE*height/b.size.y;n.rotation.y=z*.17
-	b=world.bounds(n)
+	b=world.call("bounds",n)
 	var y:=Water.surface(x,z)
 	n.position+=Vector3(x-b.get_center().x,y-b.position.y-.06,z-b.get_center().z)
-	b=world.bounds(n)
+	b=world.call("bounds",n)
 	rock_contacts=maxf(rock_contacts,absf(b.position.y-y))
-	world.recolor(n,"rock_a",b,int(absf(z)))
+	world.call("recolor",n,"rock_a",b,int(absf(z)))
 	var col:=StaticBody3D.new();col.collision_layer=2;col.collision_mask=0;add_child(col);col.position=Vector3(x,y+height*.42,z)
 	var c:=CollisionShape3D.new();var shape:=CylinderShape3D.new();shape.radius=maxf(.12,minf(b.size.x,b.size.z)*.32);shape.height=height*.84;c.shape=shape;col.add_child(c)
 	rock_positions.append(Vector3(x,0,z))
