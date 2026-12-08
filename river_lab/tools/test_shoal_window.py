@@ -80,12 +80,11 @@ def settle_axis(axis, target):
     raise AssertionError(("foot placement",target,rows()[-1]))
 
 def foot(end):
-    settle_axis(1,32.8+end*1.12)
+    settle_axis(1,30.8+end*1.12)
     expect(lambda: int(rows()[-1][5])==end and abs(float(rows()[-1][6])+end*.14)<.008,"tilt or level")
     time.sleep(1.5)
-    turn(1.5708)
+    time.sleep(1.2)
     frame({-1:"stone-cup",0:"center",1:"hollow-log"}[end])
-    turn(-1.5708)
 
 with game.log.open("w") as output:
     proc=subprocess.Popen([os.environ["GODOT_BIN"],"--path",str(game.root),"--resolution","800x450","--position","0,0","--","--mill-trace"],stdout=output,stderr=subprocess.STDOUT)
@@ -109,8 +108,8 @@ with game.log.open("w") as output:
             time.sleep(3)
             game.walk(1,29)
             game.walk(0,8.4)
-            game.walk(1,32.8)
-            settle_axis(0,8.4)
+            game.walk(1,30.8)
+            settle_axis(0,9.45)
             foot(1)
             listen("A")
             frame("listen-A")
@@ -121,8 +120,8 @@ with game.log.open("w") as output:
             print("SHOAL_FIXED_M_LISTEN PASS",flush=True)
         else:
             cross(37 if opened else 29,8.3,"walk" if opened else "swim")
-            game.walk(1,32.8)
-            settle_axis(0,8.4)
+            game.walk(1,30.8)
+            settle_axis(0,9.45)
             foot(-1)
             foot(1)
             foot(0)

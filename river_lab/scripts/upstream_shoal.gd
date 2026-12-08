@@ -4,7 +4,7 @@ const ShoalHero = preload("res://scripts/shoal_hero.gd")
 const ShoalSound = preload("res://scripts/shoal_sound.gd")
 const FORD := 29.0
 const WALK := 37.0
-const TROUGH := Vector2(8.4, 32.8)
+const TROUGH := Vector2(9.45, 30.8)
 var local_water: MeshInstance3D
 var local_area: Area3D
 var drained := false
@@ -195,7 +195,7 @@ func make_trough() -> void:
 			add_child(log_end)
 			log_end.position=p+Vector3.UP*.18
 			oval(self,p+Vector3.UP*.12,Vector3(.4,.09,.4),"#504a3c")
-		var jet := water_spout(p+Vector3(0,.29,-side*.13),Vector3(.08,.43,.09))
+		var jet := water_spout(p+Vector3(0,.29,-side*.13),Vector3(.14,.43,.15))
 		jet.rotation.x=side*.43
 		jet.hide()
 		stream_ends.append(jet)
