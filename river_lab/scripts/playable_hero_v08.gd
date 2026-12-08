@@ -3,6 +3,13 @@ extends "res://scripts/battle_hero_v06.gd"
 const AimGait=preload("res://scripts/aim_lower_body.gd")
 var aim_gait:=AimGait.new()
 var legacy_aim_slide:bool=false
+# Opt-in comparison in the normal scene; keep the shipped gait as default.
+const AimLayerV094=preload("res://scripts/aim_animation_layer.gd")
+const V094_CLIPS:Dictionary={"forward":"Walking_A","backward":"Walking_Backwards",
+	"left":"Running_Strafe_Left","right":"Running_Strafe_Right"}
+var aim_layer_v094:=AimLayerV094.new()
+var use_aim_v094:bool=false
+var aim_v094_animated_ticks:int=0
 const TREAD:String="River_Tread_Authored"
 const AIM:String="River_Bow_Aim"
 const RELEASE:String="River_Bow_Release"
@@ -96,6 +103,10 @@ func tune_combat()->bool:
 	anim.play(AIM,0.0);anim.advance(0);anim.seek(.45,true);skeleton.force_update_all_bone_transforms()
 	if not aim_gait.setup(self,skeleton,visual):push_error("Aim lower-body rig admission failed");return false
 	legacy_aim_slide="--legacy-aim-slide" in OS.get_cmdline_user_args()
+	use_aim_v094=not legacy_aim_slide and "--aim-v094" in OS.get_cmdline_user_args()
+	if use_aim_v094 and not aim_layer_v094.setup(skeleton,anim,V094_CLIPS):
+		push_error("V0.9.4 aim preview requires the four imported directional clips")
+		return false
 	anim.stop();skeleton.reset_bone_poses()
 	active_clip="";play_clip("Idle");anim.advance(0)
 	return true
@@ -144,7 +155,7 @@ func set_aim_target(target:Vector3)->void:
 	aim_target=target
 func begin_bow(target:Vector3)->bool:
 	if not can_aim():return false
-	aim_gait.reset()
+	aim_gait.reset();aim_layer_v094.reset()
 	view_aim_active=false
 	# Choose the side-on stance once from the actual left/right grip positions.
 	var left_x:float=visual.to_local(audit.pos("hand.l")).x
@@ -162,7 +173,7 @@ func release_bow()->bool:
 	return true
 func cancel_bow()->void:
 	if bow_drawn or state in ["bow_aim","bow_release"]:aim_cancels+=1
-	aim_gait.reset()
+	aim_gait.reset();aim_layer_v094.reset()
 	view_aim_active=false
 	bow_drawn=false;bow_release_pending=false;shot_pending.clear()
 	if state in ["bow_aim","bow_release"]:
@@ -304,9 +315,22 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 	if Water.depth(position.x,position.z)>Water.DRY_DEPTH:
 		cancel_bow();return
 	if state=="bow_aim":aim_charge=minf(1.0,aim_charge+delta/.65)
+	if use_aim_v094 and state=="bow_aim":
+		# A completed held-bow clip may not write again. Never blend on top of last frame's overlay.
+		for bone:int in aim_gait.neutral_rotations:
+			skeleton.set_bone_pose_rotation(bone,aim_gait.neutral_rotations[bone])
 	anim.advance(delta);skeleton.force_update_all_bone_transforms()
-	if not legacy_aim_slide:
-		aim_gait.apply(delta,global_position-previous_position,state=="bow_aim" and is_on_floor())
+	var displacement:=global_position-previous_position
+	if use_aim_v094:
+		if state=="bow_aim" and is_on_floor():
+			var planar_speed:=Vector3(displacement.x,0,displacement.z)/maxf(delta,.001)
+			var local:=visual.global_basis.orthonormalized().inverse()*planar_speed
+			aim_layer_v094.apply(delta,Vector2(local.x,local.z))
+			if planar_speed.length()>.05 and aim_layer_v094.weight>0:aim_v094_animated_ticks+=1
+		else:
+			aim_layer_v094.reset()
+	elif not legacy_aim_slide:
+		aim_gait.apply(delta,displacement,state=="bow_aim" and is_on_floor())
 	if state=="bow_aim" or bow_release_pending:
 		align_bow_pose(delta)
 		measure_view_aim()
@@ -317,7 +341,7 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 		bow_release_pending=false;shots_requested+=1
 		shot_pending={"target":aim_target,"charge":aim_charge,"number":shots_requested}
 	if state=="bow_release" and state_time>=.40:
-		aim_gait.reset()
+		aim_gait.reset();aim_layer_v094.reset()
 		view_aim_active=false
 		transition("land");audit.set_equipped(true);play_clip("Idle",.10)
 	record_frame()
@@ -345,4 +369,4 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 func pop_shot()->Dictionary:
 	var s:=shot_pending.duplicate(true);shot_pending.clear();return s
 func abilities_report()->Dictionary:
-	return {"aim_gait":aim_gait.report(),"view_facing_samples":view_facing_samples,"view_facing_bad":view_facing_bad,"view_facing_min_dot":view_facing_min_dot,"view_arrow_min_dot":view_arrow_min_dot,"view_arrow_backwards":view_arrow_backwards,"view_target_min_m":view_target_min_m,"view_alignment_bad":view_alignment_bad,"view_aim_yaw_bins":view_aim_yaw_bins.size(),"aim_alignment_samples":aim_alignment_samples,"aim_alignment_fallbacks":aim_alignment_fallbacks,"aim_alignment_peak_deg":aim_alignment_peak,"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}
+	return {"aim_v094_preview":use_aim_v094,"aim_v094_animated_ticks":aim_v094_animated_ticks,"aim_gait":aim_gait.report(),"view_facing_samples":view_facing_samples,"view_facing_bad":view_facing_bad,"view_facing_min_dot":view_facing_min_dot,"view_arrow_min_dot":view_arrow_min_dot,"view_arrow_backwards":view_arrow_backwards,"view_target_min_m":view_target_min_m,"view_alignment_bad":view_alignment_bad,"view_aim_yaw_bins":view_aim_yaw_bins.size(),"aim_alignment_samples":aim_alignment_samples,"aim_alignment_fallbacks":aim_alignment_fallbacks,"aim_alignment_peak_deg":aim_alignment_peak,"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}

@@ -6,6 +6,7 @@ const DT:float=1.0/60.0
 var world:Playable
 var capture_dir:String=""
 var checks:Dictionary={}
+var experimental:bool=false
 var results:Array[Dictionary]=[]
 func _initialize()->void:
 	call_deferred("run")
@@ -30,6 +31,7 @@ func run()->void:
 	var args:=OS.get_cmdline_user_args()
 	var ci:=args.find("--gait-captures")
 	if ci>=0 and ci+1<args.size():capture_dir=args[ci+1]
+	experimental="--aim-v094" in args
 	world=load("res://scenes/river_playable.tscn").instantiate() as Playable
 	root.add_child(world);world.set_physics_process(false)
 	await physics_frame;await physics_frame
@@ -82,16 +84,20 @@ func run()->void:
 		var stop:=world.hero.global_position
 		for i:int in range(48):await tick(Vector2.ZERO)
 		results[-1]["stop_drift_m"]=flat(world.hero.global_position-stop).length()
-		results[-1]["settled"]=not gait.active
-		all_dirs=all_dirs and results[-1]["stop_drift_m"]<.025 and not gait.active
+		results[-1]["settled"]=world.hero.aim_layer_v094.weight<=.001 if experimental else not gait.active
+		all_dirs=all_dirs and results[-1]["stop_drift_m"]<.025 and bool(results[-1]["settled"])
 	var report:Dictionary=gait.report()
 	checks["four_directions"]=all_dirs
-	checks["real_steps"]=report["steps_left"]>=4 and report["steps_right"]>=4 and report["moving_frames"]>=140
-	checks["support_foot_lock"]=report["stance_samples"]>=120 and report["stance_mean_slip_per_tick_m"]<.014 and total_min_slip/maxf(total_distance,.001)<.65
-	checks["stop_settle"]=report["settled_count"]>=4 and not gait.active
+	if experimental:
+		checks["imported_layer_used"]=world.hero.use_aim_v094 and world.hero.aim_v094_animated_ticks>=140
+		checks["stop_settle"]=results.all(func(row):return row["settled"] and row["stop_drift_m"]<.025)
+	else:
+		checks["real_steps"]=report["steps_left"]>=4 and report["steps_right"]>=4 and report["moving_frames"]>=140
+		checks["support_foot_lock"]=report["stance_samples"]>=120 and report["stance_mean_slip_per_tick_m"]<.014 and total_min_slip/maxf(total_distance,.001)<.65
+		checks["stop_settle"]=report["settled_count"]>=4 and not gait.active
 	checks["bow_upper_body_preserved"]=world.hero.state=="bow_aim" and world.hero.bow_pose_bad==0 and world.hero.view_arrow_backwards==0 and world.archery.visible_weapon_conflicts==0
 	var ok:bool=true
 	for key:String in checks:
 		ok=ok and bool(checks[key]);print("AIM_GAIT_GATE ",key," ",checks[key])
-	print("AIM_GAIT_V093 ","PASS" if ok else "FAIL"," ",JSON.stringify({"legacy":world.hero.legacy_aim_slide,"checks":checks,"directions":results,"gait":report,"overall_min_foot_slip_ratio":total_min_slip/maxf(total_distance,.001),"bow_pose_bad_frames":world.hero.bow_pose_bad}))
+	print("AIM_GAIT_V093 ","PASS" if ok else "FAIL"," ",JSON.stringify({"v094_preview":experimental,"v094_ticks":world.hero.aim_v094_animated_ticks,"legacy":world.hero.legacy_aim_slide,"checks":checks,"directions":results,"gait":report,"overall_min_foot_slip_ratio":total_min_slip/maxf(total_distance,.001),"bow_pose_bad_frames":world.hero.bow_pose_bad}))
 	quit(0 if ok else 1)
