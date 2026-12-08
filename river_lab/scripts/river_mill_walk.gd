@@ -1,0 +1,142 @@
+extends "res://scripts/river_playable.gd"
+## Independent walking slice. Existing playable scene, combat fixtures, terrain, and water are preserved.
+const MillHero=preload("res://scripts/mill_walk_hero.gd")
+const BRIDGE_Z:float=12.0
+const WET_Z:float=5.3
+const MILL:=Vector2(8.35,3.3)
+const HANDLE:=Vector2(8.0,5.25)
+const DECK:=0.80
+var wheel:Node3D
+var lit_windows:Array[MeshInstance3D]=[]
+var lever:Node3D
+var mill_running:bool=false
+var action_hint:Label
+var local_time:float=0.0
+
+func create_player_actor()->Actor:
+	return MillHero.new()
+
+func encounter_point(index:int)->Vector2:
+	# Encounters remain upstream; neither crossing asks the player to fight.
+	return Vector2(-10.5 if index==0 else 10.5,-14.0)
+
+func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->void:
+	if absf(x)<11.0 and z>1.0 and z<14.0:
+		# Leave both bank approaches and the landmark silhouette legible.
+		if absf(z-BRIDGE_Z)<1.9 or absf(z-WET_Z)<1.55 or absf(absf(x)-8.8)<1.50 or Vector2(x,z).distance_to(MILL)<4.0:
+			rejected+=1
+			return
+	super.place(role,x,z,height,angle,variation)
+
+func land_color(x:float,z:float)->Color:
+	var col:=super.land_color(x,z)
+	if z>WET_Z-.65 and z<BRIDGE_Z+1.7 and absf(x)>6.55:
+		var shoulder:=1.0-smoothstep(.55,1.42,absf(absf(x)-8.5))
+		var from_shore:=1.0-smoothstep(6.9,9.2,absf(x))
+		var junction:=maxf(1.0-smoothstep(.40,1.45,absf(z-BRIDGE_Z)),1.0-smoothstep(.30,1.05,absf(z-WET_Z)))
+		return col.lerp(Color("#c2a474"),maxf(shoulder*.70,from_shore*junction*.78))
+	return col
+
+func box(parent:Node3D,size:Vector3,pos:Vector3,color:String)->MeshInstance3D:
+	var part:=MeshInstance3D.new()
+	var mesh:=BoxMesh.new();mesh.size=size
+	part.mesh=mesh
+	part.material_override=mat(Color(color))
+	parent.add_child(part);part.position=pos
+	return part
+
+func solid_box(size:Vector3,pos:Vector3,layer:int=1)->StaticBody3D:
+	var body:=StaticBody3D.new();body.collision_layer=layer
+	add_child(body);body.position=pos
+	var shape:=BoxShape3D.new();shape.size=size
+	var collider:=CollisionShape3D.new();collider.shape=shape
+	body.add_child(collider)
+	return body
+
+func make_bridge()->void:
+	var platform:=solid_box(Vector3(14.0,.18,2.0),Vector3(0,DECK-.09,BRIDGE_Z))
+	platform.name="MillBridgeDeck";platform.set_meta("mill_dry_deck",true)
+	for i:int in range(39):
+		box(self,Vector3(.35,.18,2.05),Vector3(-6.825+.35*i,DECK-.09,BRIDGE_Z),"#ac7950" if i%3 else "#c09262")
+	for side:float in [-1.0,1.0]:
+		var rail_z:=BRIDGE_Z+side*1.0
+		solid_box(Vector3(12.9,.53,.11),Vector3(0,DECK+.25,rail_z),2)
+		box(self,Vector3(13.0,.10,.10),Vector3(0,DECK+.5,rail_z),"#754e37")
+		for i:int in range(7):
+			var x:float=-6.4+float(i)*2.13
+			box(self,Vector3(.14,.64,.14),Vector3(x,DECK+.23,rail_z),"#81553e")
+		for x:float in [-4.3,4.3]:
+			var foot:=surface_y(x,rail_z)
+			box(self,Vector3(.31,DECK-foot,.31),Vector3(x,(DECK+foot)*.5,rail_z),"#79503b")
+
+func make_mill()->void:
+	var floor:=surface_y(MILL.x,MILL.y)
+	var building:=Node3D.new();building.name="OldWatermill"
+	add_child(building);building.position=Vector3(MILL.x,floor,MILL.y)
+	box(building,Vector3(3.2,2.25,3.1),Vector3(0,1.1,0),"#efcb94")
+	box(building,Vector3(3.35,.39,3.22),Vector3(0,.14,0),"#797b69")
+	solid_box(Vector3(3.2,2.25,3.1),building.position+Vector3(0,1.1,0),2)
+	for side:float in [-1.0,1.0]:
+		var roof:=box(building,Vector3(2.19,.19,3.72),Vector3(side*.90,2.76,0),"#a85b48")
+		roof.rotation.z=side*-.52
+		for z:float in [-1.47,1.47]:
+			box(building,Vector3(.15,2.20,.16),Vector3(side*1.57,1.16,z),"#98654d")
+	box(building,Vector3(.1,1.42,.67),Vector3(1.62,.74,0),"#7c553c")
+	for z:float in [-.84,.72]:
+		box(building,Vector3(.10,.62,.69),Vector3(-1.63,1.62,z),"#8f5e44")
+		lit_windows.append(box(building,Vector3(.11,.46,.52),Vector3(-1.68,1.62,z),"#726b59"))
+	for x:float in [-.95,.60]:
+		box(building,Vector3(.69,.60,.13),Vector3(x,1.52,1.58),"#8f5e44")
+		lit_windows.append(box(building,Vector3(.49,.42,.14),Vector3(x,1.52,1.64),"#726b59"))
+	wheel=Node3D.new();wheel.name="Waterwheel"
+	add_child(wheel);wheel.position=Vector3(6.25,1.23,3.35)
+	for i:int in range(10):
+		var spoke:=Node3D.new();wheel.add_child(spoke);spoke.rotation.x=TAU*i/10.0
+		box(spoke,Vector3(.19,1.14,.13),Vector3(0,.60,0),"#83563a")
+		box(spoke,Vector3(.62,.21,.38),Vector3(0,1.24,0),"#b38049" if i%2==0 else "#93613d")
+	box(wheel,Vector3(.76,.32,.32),Vector3.ZERO,"#694833")
+	lever=Node3D.new();add_child(lever);lever.position=Vector3(HANDLE.x,surface_y(HANDLE.x,HANDLE.y),HANDLE.y)
+	box(lever,Vector3(.33,.8,.32),Vector3(0,.37,0),"#765339")
+	box(lever,Vector3(.51,.14,.13),Vector3(0,.8,0),"#d59b53")
+
+func _ready()->void:
+	super._ready()
+	if not scene_ok:return
+	make_bridge();make_mill()
+	orbit_camera.yaw=-PI*.50
+	battle_hud.hide()
+	action_hint=Label.new();action_hint.position=Vector2(26,101)
+	action_hint.add_theme_color_override("font_shadow_color",Color("#343a29"))
+	action_hint.add_theme_constant_override("shadow_offset_x",2)
+	action_hint.add_theme_constant_override("shadow_offset_y",2)
+	manual_hint.get_parent().add_child(action_hint)
+	print("MILL_WALK_READY manual=",not auto_mode)
+
+func open_mill_gate()->bool:
+	if mill_running or hero.state!="land" or Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)>1.7:
+		return false
+	mill_running=true
+	for pane:MeshInstance3D in lit_windows:pane.material_override=mat(Color("#f5bb62"))
+	lever.rotation.x=.28
+	return true
+
+func _unhandled_input(event:InputEvent)->void:
+	if event is InputEventKey and event.pressed and not event.echo and scene_ok:
+		if event.physical_keycode==KEY_E:
+			open_mill_gate()
+			return
+		if event.physical_keycode==KEY_F1:
+			return
+	super._unhandled_input(event)
+
+func update_mill(delta:float)->void:
+	if mill_running:wheel.rotate_x(delta*.84)
+
+func _physics_process(delta:float)->void:
+	super._physics_process(delta)
+	if not scene_ok:return
+	update_mill(delta)
+	manual_hint.text="Riverbend  /  WASD move  /  R restart"
+	action_hint.text=""
+	if Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)<1.7:
+		action_hint.text="The wheel is turning again." if mill_running else "E  /  Open the mill sluice"
