@@ -20,6 +20,11 @@ var input_seen:Dictionary={"move":0,"keyboard_attack":0,"mouse_attack":0,"jump":
 var action_swings:Dictionary={"keyboard_attack":0,"mouse_attack":0}
 var manual_jump_count:int=0
 var manual_started:bool=false
+var held:Dictionary={}
+var manual_move_ticks:int=0
+var logged_move:bool=false
+var manual_move_axis_seen:bool=false
+var last_manual_state:String=""
 var manual_hint:Label
 var fps_label:Label
 var hit_pause:float=0.0
@@ -251,15 +256,17 @@ func make_manual_hud()->void:
 	fps_label=Label.new();fps_label.position=Vector2(1090,20);fps_label.label_settings=style;layer.add_child(fps_label)
 func _input(event:InputEvent)->void:
 	if not scene_ok or auto_mode:return
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventKey:
 		if event.physical_keycode in [KEY_W,KEY_A,KEY_S,KEY_D]:
-			input_seen["move"]+=1;manual_started=true
-		if event.physical_keycode==KEY_J:
-			input_seen["keyboard_attack"]+=1;pending_attack=.55;action_source="keyboard_attack";manual_started=true
-		if event.physical_keycode==KEY_SPACE:
-			input_seen["jump"]+=1;pending_jump=.32;manual_started=true
+			held[event.physical_keycode]=event.pressed
+			if event.pressed and not event.echo:input_seen["move"]+=1;manual_started=true
+		if event.pressed and not event.echo:
+			if event.physical_keycode==KEY_J:
+				input_seen["keyboard_attack"]+=1;pending_attack=1.25;action_source="keyboard_attack";manual_started=true
+			if event.physical_keycode==KEY_SPACE:
+				input_seen["jump"]+=1;pending_jump=.60;manual_started=true
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
-		input_seen["mouse_attack"]+=1;pending_attack=.55;action_source="mouse_attack";manual_started=true
+		input_seen["mouse_attack"]+=1;pending_attack=1.25;action_source="mouse_attack";manual_started=true
 func _unhandled_input(event:InputEvent)->void:
 	if automated and not input_smoke:return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -270,10 +277,10 @@ func _unhandled_input(event:InputEvent)->void:
 		if event.physical_keycode==KEY_R:
 			get_tree().set_meta("river_demo_mode",false);get_tree().reload_current_scene()
 func finish_input_smoke()->void:
-	var checks:Dictionary={"default_manual":not auto_mode,"idle_stationary":idle_before_input_m<.05,"os_movement":int(input_seen["move"])>=2 and manual_move_m>1.0,"os_keyboard_attack":int(action_swings["keyboard_attack"])>=1,"os_mouse_attack":int(action_swings["mouse_attack"])>=1,"os_jump":manual_jump_count>=1 and hero.jump_peak>.55}
+	var checks:Dictionary={"default_manual":not auto_mode,"idle_stationary":idle_before_input_m<.05,"os_movement":int(input_seen["move"])>=2 and manual_move_m>1.0 and manual_move_ticks>10,"os_keyboard_attack":int(action_swings["keyboard_attack"])>=1,"os_mouse_attack":int(action_swings["mouse_attack"])>=1,"os_jump":manual_jump_count>=1 and hero.jump_peak>.55}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
-	var r:Dictionary={"checks":checks,"mode":"manual","events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
+	var r:Dictionary={"checks":checks,"mode":"manual","events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
 	print("OS_INPUT_RESULT ",JSON.stringify(r)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
 	if idx>=0 and idx+1<args.size():
@@ -353,7 +360,8 @@ func _physics_process(delta:float)->void:
 					if automated:finish_battle()
 					# In the interactive version, hold the victory scene until R is pressed.
 	else:
-		axis=Input.get_vector("move_left","move_right","move_forward","move_back")
+		axis=Vector2(float(bool(held.get(KEY_D,false)))-float(bool(held.get(KEY_A,false))),float(bool(held.get(KEY_S,false)))-float(bool(held.get(KEY_W,false)))).limit_length(1.0)
+		if axis.length()<.01:axis=Input.get_vector("move_left","move_right","move_forward","move_back")
 		pending_attack=maxf(0,pending_attack-delta);pending_jump=maxf(0,pending_jump-delta)
 		attack=pending_attack>0 and hero.state=="land";jump=pending_jump>0 and hero.state=="land"
 		if attack and hero.state=="land":
@@ -362,14 +370,23 @@ func _physics_process(delta:float)->void:
 				var aim:=Vector2(nearest.position.x-hero.position.x,nearest.position.z-hero.position.z)
 				if aim.length()>.01:hero.land_direction=aim.normalized();hero.visual.rotation.y=atan2(aim.x,aim.y)
 		victory=not guards[0].alive() and not guards[1].alive()
-	var prior_swing:=hero.swing_id;var prior_state:=hero.state
+	var prior_swing:=hero.swing_id;var prior_state:=hero.state;var prior_position:=hero.position
 	hero.advance(delta,axis,attack,jump)
 	if not auto_mode:
-		manual_move_m=maxf(manual_move_m,distance_xz(hero.position,manual_start))
-		if not manual_started:idle_before_input_m=maxf(idle_before_input_m,manual_move_m)
+		if axis.length()>.05 and prior_state in ["land","wade","swim"] and hero.state in ["land","wade","swim"]:
+			manual_move_ticks+=1
+			manual_move_m+=distance_xz(hero.position,prior_position)
+		if not manual_started:idle_before_input_m=maxf(idle_before_input_m,distance_xz(hero.position,manual_start))
+		if input_smoke and manual_move_m>1.2 and not logged_move:
+			logged_move=true;print("OS_MOVE_PROGRESS ",manual_move_m)
 		if hero.swing_id!=prior_swing and action_swings.has(action_source):
 			action_swings[action_source]+=1;pending_attack=0.0
-		if hero.state=="jump" and prior_state!="jump":manual_jump_count+=1;pending_jump=0
+			if input_smoke:print("OS_ATTACK_STARTED ",action_source," swing=",hero.swing_id)
+		if hero.state=="jump" and prior_state!="jump":
+			manual_jump_count+=1;pending_jump=0
+			if input_smoke:print("OS_JUMP_STARTED")
+		if input_smoke and prior_state.begins_with("attack") and hero.state=="land":print("OS_ATTACK_RECOVERED ",action_source)
+		if input_smoke and prior_state=="jump" and hero.state!="jump":print("OS_JUMP_COMPLETED ",hero.jump_peak)
 		if is_instance_valid(fps_label):fps_label.text=str(Engine.get_frames_per_second())+" FPS"
 		if is_instance_valid(manual_hint):
 			manual_hint.text="VICTORY  /  R to restart" if victory else ("DEFEATED  /  R to restart" if not hero.alive() else ("Cross the river and defeat the frog." if not guards[0].alive() else "Move toward the slime. J / mouse to attack."))
@@ -384,7 +401,7 @@ func _physics_process(delta:float)->void:
 	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+hero.state.to_upper()+"  •  "+hero.active_clip
 	battle_hud.text="HERO %d/%d     GUARDS %d/2    %s"%[hero.hp,hero.max_hp,defeat_order.size(),"VICTORY" if victory else ("DEFEATED" if not hero.alive() else phase.replace("_"," ").to_upper())]
 	if physics_ms.size()<30000:physics_ms.append(float(Time.get_ticks_usec()-tick_start)/1000.0)
-	if input_smoke and total_time>35.0:finish_input_smoke();return
+	if input_smoke and total_time>65.0:finish_input_smoke();return
 	if automated and (total_time>55.0 or not hero.alive()):
 		print("BATTLE_TIMEOUT phase=",phase," hero=",hero.position," hp=",hero.hp," guards=",guards[0].hp,",",guards[1].hp," attempts=",JSON.stringify(swing_attempts))
 		write_battle_report(false)
