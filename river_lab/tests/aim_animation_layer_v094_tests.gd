@@ -23,6 +23,14 @@ func run()->void:
 		if not rig.get_bone_name(i) in layer.NAMES:
 			upper[i]=rig.get_bone_pose_rotation(i)
 	var ok:=true
+	# Real imports: rebind failure must disable the prior mapping.
+	var incomplete:=mapping.duplicate()
+	incomplete.erase("left")
+	var accepted:=layer.setup(rig,player,incomplete)
+	ok=not accepted and layer.clips.is_empty()
+	print("V094_INVALID_REBIND ", "PASS" if ok else "FAIL")
+	if not layer.setup(rig,player,mapping):
+		push_error("V094 could not restore valid mapping");quit(2);return
 	for dir:Vector2 in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT,Vector2(1,1),Vector2(-1,1),Vector2(1,-1),Vector2(-1,-1)]:
 		layer.reset()
 		var before:Quaternion=rig.get_bone_pose_rotation(rig.find_bone("upperleg.l"))

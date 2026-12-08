@@ -12,19 +12,29 @@ const Profile=preload("res://character_system/rig_profile.gd")
 const Library=preload("res://character_system/semantic_animation_library.gd")
 var library
 var joints:Dictionary={}
-func setup_external(skeleton:Skeleton3D,profile:Resource,external)->bool:
-	rig=skeleton
+func clear_binding()->void:
+	rig=null
 	clips.clear()
-	joints=profile.resolve(rig,Profile.LEGS)
-	if joints.size()!=Profile.LEGS.size():return false
+	joints.clear()
+	library=null
+	reset()
+func setup_external(skeleton:Skeleton3D,profile:Resource,external)->bool:
+	clear_binding()
+	if skeleton==null or profile==null or external==null:return false
+	var resolved:Dictionary=profile.resolve(skeleton,Profile.LEGS)
+	if resolved.size()!=Profile.LEGS.size():return false
 	for direction:String in ["forward","backward","left","right"]:
 		if not external.has_action("locomotion.aim."+direction):return false
+	for direction:String in ["forward","backward","left","right"]:
 		clips[direction]=true
+	rig=skeleton
+	joints=resolved
 	library=external
-	reset()
 	return true
 # Compatibility bridge for existing imported assets and tests.
 func setup(skeleton:Skeleton3D,player:AnimationPlayer,mapping:Dictionary)->bool:
+	clear_binding()
+	if player==null:return false
 	var profile=Profile.kaykit()
 	var external=Library.new()
 	for direction:String in ["forward","backward","left","right"]:

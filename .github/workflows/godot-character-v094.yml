@@ -1,7 +1,7 @@
 name: River V094 character binding
 on:
   push:
-    branches: ['experiment/river-v094-animation']
+    branches: ['experiment/river-v094-animation', 'river-lab/xuan-v094']
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,6 +25,16 @@ jobs:
           "$GODOT_BIN" --headless --path river_lab --script res://tests/semantic_animation_v094_tests.gd 2>&1 | tee river_lab/reports/semantic-v094.log
           grep -q 'V094_SEMANTIC_BINDING PASS' river_lab/reports/semantic-v094.log
           ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/semantic-v094.log
+      - name: Verify aim layer on imported Knight (not a playable scene test)
+        run: |
+          set -euo pipefail
+          python river_lab/tools/acquire_assets.py 2>&1 | tee river_lab/reports/aim-assets.log
+          "$GODOT_BIN" --headless --path river_lab --editor --import 2>&1 | tee river_lab/reports/aim-import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' river_lab/reports/aim-import.log
+          "$GODOT_BIN" --headless --path river_lab --script res://tests/aim_animation_layer_v094_tests.gd -- forward=Walking_A backward=Walking_Backwards left=Running_Strafe_Left right=Running_Strafe_Right 2>&1 | tee river_lab/reports/aim-layer-v094.log
+          grep -q 'V094_INVALID_REBIND PASS' river_lab/reports/aim-layer-v094.log
+          grep -q 'V094_LAYER PASS' river_lab/reports/aim-layer-v094.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/aim-layer-v094.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
