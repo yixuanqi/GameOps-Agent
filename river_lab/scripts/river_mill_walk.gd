@@ -30,6 +30,8 @@ var lever:Node3D
 var neighbor: Node3D
 var neighbor_clips: AnimationPlayer
 var flour_sack: Node3D
+var review_camera_locked := false
+var review_frame_announced := false
 var delivery_started := false
 var delivery_complete := false
 var mill_running:bool=false
@@ -158,6 +160,10 @@ func open_mill_gate()->bool:
 func _unhandled_input(event:InputEvent)->void:
 	if event is InputEventKey and event.pressed and not event.echo and scene_ok:
 		if event.physical_keycode == KEY_F9 and "--mill-trace" in OS.get_cmdline_user_args():
+			review_camera_locked = not review_camera_locked
+			review_frame_announced = false
+			if review_camera_locked and not get_tree().has_meta("mill_return_camera"):
+				get_tree().set_meta("mill_return_camera", orbit_camera.camera.global_transform)
 			for child in get_children():
 				if child is CanvasLayer:
 					child.visible = not child.visible
@@ -270,6 +276,12 @@ func update_camera(delta: float) -> void:
 	super.update_camera(delta)
 	if is_instance_valid(orbit_camera) and is_instance_valid(orbit_camera.camera):
 		orbit_camera.camera.fov = lerpf(60.0, 49.0, orbit_camera.aim_blend)
+		if review_camera_locked:
+			orbit_camera.camera.global_transform = get_tree().get_meta("mill_return_camera")
+			var head_low := resident_clips.current_animation == "Graze" and resident_clips.current_animation_position >= 3.20 and resident_clips.current_animation_position < 4.25
+			if not review_frame_announced and (not channel_repaired or head_low):
+				review_frame_announced = true
+				print("MILL_REVIEW_FRAME_READY")
 
 func make_landings() -> void:
 	for bank_sign: float in [-1.0]:

@@ -12,8 +12,15 @@ def key(*args):
     subprocess.run(["xdotool", *args], check=True)
 
 def state_frame(name):
+    previous = log.read_text().count("MILL_REVIEW_FRAME_READY")
     key("key","F9")
-    time.sleep(.7)
+    for _ in range(400):
+        if log.read_text().count("MILL_REVIEW_FRAME_READY") > previous:
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError("matched return camera did not reach its capture phase")
+    time.sleep(.12)
     capture(out/name)
     key("key","F9")
 
