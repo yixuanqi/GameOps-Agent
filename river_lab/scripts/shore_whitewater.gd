@@ -66,7 +66,11 @@ func setup()->void:
 	for i in range(DROPS):
 		var side:float=-1 if i%2==0 else 1
 		var z:float=-22.0+float(i/2)*1.0
-		emitters.append({"side":side,"z":z,"phase":fposmod(float(i)*.618,1.0),"last_z":z})
+		var path:PackedVector3Array=PackedVector3Array()
+		for k in range(13):
+			var t:float=float(k)/12.0;var zz:float=z-t*.54
+			path.append(Vector3(shore_x(zz,side,.14+.32*t),.037+.39*sin(t*PI),zz))
+		emitters.append({"side":side,"z":z,"phase":fposmod(float(i)*.618,1.0),"last_z":z,"path":path})
 	update(0.0)
 	print("SHORE_WHITEWATER_READY segments=",coverage," emitters=",DROPS," depth_error=",initial_depth_error)
 func update(delta:float)->void:
@@ -74,13 +78,12 @@ func update(delta:float)->void:
 	for i in range(DROPS):
 		var e:Dictionary=emitters[i]
 		var t:float=fposmod(clock*1.13+float(e["phase"]),1.0)
-		var z:float=float(e["z"])-t*.54
-		var d:float=.14+.32*t
-		var x:=shore_x(z,float(e["side"]),d)
-		var y:float=.037+.39*sin(t*PI)
+		var path:PackedVector3Array=e["path"]
+		var k:int=mini(11,int(t*12.0))
+		var p:=path[k].lerp(path[k+1],t*12.0-float(k))
+		var z:float=p.z;var y:float=p.y
 		var r:float=.025+.034*sin(t*PI)
 		var scale:=Vector3(r,r*(1.05+.6*sin(t*PI)),r)
-		var p:=Vector3(x,y,z)
 		droplets.multimesh.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(scale),p))
 		samples+=1
 		if Water.depth(p.x,p.z)<.09:invalid+=1
