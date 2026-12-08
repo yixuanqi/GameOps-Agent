@@ -396,7 +396,7 @@ func run_ability_test(delta:float)->void:
 	if total_time>16:finish_ability_test()
 func finish_ability_test()->void:
 	var a:=archery.report();var abilities:=hero.abilities_report()
-	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20}
+	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20,"nocked_geometry":a["nock_samples"]>10 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
 	var report:Dictionary={"checks":checks,"stage":ability_stage,"archery":a,"abilities":abilities,"damage":arrow_damage_events}
@@ -413,6 +413,7 @@ func finish_input_smoke()->void:
 	checks["os_right_mouse_bow"]=hero.aim_starts>=1 and hero.shots_requested==1 and a["fired"]==1 and a["flight_samples"]>0 and a["aim_visible_frames"]>5 and a["visible_weapon_conflicts"]==0
 	checks["camera_drag_not_attack"]=drag_count>=1 and drag_false_attacks==0 and orbit_camera.orbit_radians>.20
 	checks["camera_center_reticle"]=aim_center_frames>5
+	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
 	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
@@ -474,9 +475,11 @@ func _physics_process(delta:float)->void:
 				if phase_time>.90 and phase_time<1.60:
 					axis=Vector2.ZERO
 					if phase_time>1.42:request_capture("08a-water-idle")
+				hero.sprint_requested=phase_time>2.05 and phase_time<2.60
 				if phase_time>2.10:request_capture("08-swim")
 				if phase_time>3.80:change_phase("exit")
 			"exit":
+				hero.sprint_requested=false
 				axis=Vector2(travel_sign,0)
 				if hero.state=="shore_exit" and hero.state_time>.065:request_capture("09-shore-transition")
 				if hero.state=="wade" and hero.state_time>.14:request_capture("10-wade")
@@ -569,9 +572,11 @@ func _physics_process(delta:float)->void:
 	if hero.entered_water and water_entry_t<0.0:water_entry_t=total_time
 	if hero.exited_water and dry_exit_t<0.0:dry_exit_t=total_time
 	life.update(delta);whitewater.update(delta);update_sparks(delta);update_camera(delta);update_fx();archery.update(delta)
+	if hero.state=="swim" and hero.swimming_mode=="sprint_stroke":
+		wake_a.scale*=Vector3(1.25,1.0,1.65);wake_b.scale*=Vector3(1.25,1.0,1.65)
 	if input_smoke and archery.fired>0 and not has_meta("os_arrow_logged"):
 		set_meta("os_arrow_logged",true);print("OS_BOW_FIRED");request_capture("bow-release")
-	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+(("TREAD WATER" if hero.swimming_mode=="tread" else "SWIM") if hero.state=="swim" else ("SPRINT" if hero.state=="land" and hero.locomotion_mode=="sprint" else hero.state.to_upper()))+"  •  "+hero.active_clip
+	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+(("TREAD WATER" if hero.swimming_mode=="tread" else ("SWIM SPRINT" if hero.swimming_mode=="sprint_stroke" else "SWIM")) if hero.state=="swim" else ("SPRINT" if hero.state=="land" and hero.locomotion_mode=="sprint" else hero.state.to_upper()))+"  •  "+hero.active_clip
 	battle_hud.text="HERO %d/%d     GUARDS %d/2    %s"%[hero.hp,hero.max_hp,defeat_order.size(),"VICTORY" if victory else ("DEFEATED" if not hero.alive() else phase.replace("_"," ").to_upper())]
 	if physics_ms.size()<30000:physics_ms.append(float(Time.get_ticks_usec()-tick_start)/1000.0)
 	if input_smoke and total_time>65.0:finish_input_smoke();return

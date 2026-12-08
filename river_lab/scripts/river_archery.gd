@@ -23,6 +23,19 @@ var string_samples:int=0
 var visible_aim_frames:int=0
 var visible_weapon_conflicts:int=0
 var shot_log:Array[Dictionary]=[]
+# Pinned GLB dimensions: 1.06m bow, +90 yaw, white surface endpoints.
+const REST_LOCAL:=Vector3(.032,.052,-.005)
+const TIP_TOP:=Vector3(0,.4968,-.198)
+const TIP_BOTTOM:=Vector3(0,-.4968,-.198)
+const ARROW_LENGTH:float=.83
+var attached_center:=Vector3.ZERO
+var attached_direction:=Vector3.FORWARD
+var attached_length:float=.83
+var nock_samples:int=0
+var max_nock_error:float=0.0
+var max_rest_error:float=0.0
+var max_grip_error:float=0.0
+var max_release_angle:float=0.0
 func bounds(root:Node3D)->AABB:
 	var result:=AABB();var found:bool=false
 	for n:Node in root.find_children("*","MeshInstance3D",true,false):
@@ -86,11 +99,12 @@ func face_dir(node:Node3D,dir:Vector3)->void:
 	if dir.length()<.001:return
 	var up:=Vector3.UP if absf(dir.normalized().dot(Vector3.UP))<.98 else Vector3.FORWARD
 	node.look_at(node.global_position+dir,up,true)
-func update_equipment()->void:
+func update_equipment(firing:bool=false)->void:
 	var state:String=hero.get("state")
 	var active:bool=state in ["bow_aim","bow_release"]
 	bow.visible=active
-	nocked.visible=state=="bow_aim"
+	var drawn:bool=state=="bow_aim" or (state=="bow_release" and (bool(hero.get("bow_release_pending")) or firing))
+	nocked.visible=drawn
 	if not active:
 		for part:MeshInstance3D in string_parts:part.visible=false
 		return
@@ -100,25 +114,37 @@ func update_equipment()->void:
 	var left:Vector3=a.pos("hand.l")
 	var right:Vector3=a.pos("hand.r")
 	var heading:Vector3=hero.call("forward_vector")
-	var target:Vector3=hero.get("aim_target")
-	var dir:Vector3=(target-left).normalized()
+	var rest:Vector3=left+Vector3.UP*.052
+	var dir:Vector3=(rest-right).normalized()
 	if dir.length()<.01:dir=heading
-	# The bow sits in the left palm and faces the current aim direction.
-	bow.global_position=left+heading*.055
+	bow.global_position=rest
 	face_dir(bow,dir)
-	var top:=bow.to_global(Vector3(0,.50,-.20))
-	var bottom:=bow.to_global(Vector3(0,-.50,-.20))
+	bow.global_position=rest-bow.global_basis*REST_LOCAL
+	var top:=bow.to_global(TIP_TOP)
+	var bottom:=bow.to_global(TIP_BOTTOM)
 	var draw:=right
-	if state=="bow_release":
-		var t:=clampf(float(hero.get("state_time"))/.16,0,1)
-		draw=right.lerp(bow.to_global(Vector3(0,0,-.20)),t)
+	if not drawn:
+		var t:=clampf((float(hero.get("state_time"))-.07)/.12,0,1)
+		draw=right.lerp((top+bottom)*.5,t)
 	set_segment(string_parts[0],top,draw);set_segment(string_parts[1],draw,bottom);string_samples+=1
-	nocked.global_position=right+dir*.36;face_dir(nocked,dir)
+	if drawn:
+		attached_length=maxf(ARROW_LENGTH,right.distance_to(rest)+.13)
+		attached_center=right+dir*(attached_length*.5)
+		attached_direction=dir
+		nocked.scale=Vector3.ONE
+		nocked.global_position=attached_center;face_dir(nocked,dir)
+		nocked.scale.z=attached_length/ARROW_LENGTH
+		var tail:=nocked.to_global(Vector3(0,0,-ARROW_LENGTH*.5))
+		var tip:=nocked.to_global(Vector3(0,0,ARROW_LENGTH*.5))
+		nock_samples+=1
+		max_nock_error=maxf(max_nock_error,tail.distance_to(draw))
+		max_rest_error=maxf(max_rest_error,Geometry3D.get_closest_point_to_segment(bow.to_global(REST_LOCAL),tail,tip).distance_to(bow.to_global(REST_LOCAL)))
+		max_grip_error=maxf(max_grip_error,bow.global_position.distance_to(left))
 func fire(shot:Dictionary)->void:
 	if shot.is_empty():return
 	var target:Vector3=shot["target"]
 	var heading:Vector3=hero.call("forward_vector")
-	var origin:Vector3=bow.global_position+heading*.17
+	var origin:Vector3=attached_center
 	var charge:float=clampf(float(shot["charge"]),0,1)
 	var delta:=target-origin
 	if delta.length()<.25:delta=heading*8
@@ -126,13 +152,16 @@ func fire(shot:Dictionary)->void:
 	# Modest upward correction for the game arrow arc; it still collides along every segment.
 	velocity.y+=minf(2.1,delta.length()*.15)
 	var node:=make_arrow();node.name="FlyingArrow";node.global_position=origin;face_dir(node,velocity)
+	node.scale.z=attached_length/ARROW_LENGTH
+	max_release_angle=maxf(max_release_angle,rad_to_deg(attached_direction.angle_to(velocity.normalized())))
+	nocked.visible=false
 	fired+=1
 	projectiles.append({"node":node,"velocity":velocity,"origin":origin,"age":0.0,"id":fired,"charge":charge})
 	shot_log.append({"id":fired,"charge":charge,"origin":str(origin),"target":str(target)})
 	print("ARROW_LAUNCHED ",fired," charge=",charge)
 func update(delta:float)->void:
-	update_equipment()
 	var s:Dictionary=hero.call("pop_shot")
+	update_equipment(not s.is_empty())
 	if not s.is_empty():fire(s)
 	for i in range(projectiles.size()-1,-1,-1):
 		var r:Dictionary=projectiles[i];var n:Node3D=r["node"];var v:Vector3=r["velocity"]
@@ -158,4 +187,4 @@ func update(delta:float)->void:
 		if float(r["age"])>3.2 or to.y< -3.0 or absf(to.x)>35 or absf(to.z)>35:
 			landed+=1;n.queue_free();projectiles.remove_at(i)
 func report()->Dictionary:
-	return {"fired":fired,"landed":landed,"hits":hits,"blocked_shots":blocked_shots,"flight_samples":flight_samples,"max_travel_m":max_travel,"hit_events":hit_events,"shot_log":shot_log,"string_samples":string_samples,"aim_visible_frames":visible_aim_frames,"visible_weapon_conflicts":visible_weapon_conflicts,"source_bow":BOW_PATH,"source_arrow":ARROW_PATH}
+	return {"nock_samples":nock_samples,"max_nock_error_m":max_nock_error,"max_rest_error_m":max_rest_error,"max_grip_error_m":max_grip_error,"max_release_angle_deg":max_release_angle,"fired":fired,"landed":landed,"hits":hits,"blocked_shots":blocked_shots,"flight_samples":flight_samples,"max_travel_m":max_travel,"hit_events":hit_events,"shot_log":shot_log,"string_samples":string_samples,"aim_visible_frames":visible_aim_frames,"visible_weapon_conflicts":visible_weapon_conflicts,"source_bow":BOW_PATH,"source_arrow":ARROW_PATH}

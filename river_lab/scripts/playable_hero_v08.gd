@@ -6,6 +6,14 @@ const RELEASE:String="River_Bow_Release"
 const WALK_SPEED:float=3.8
 const SPRINT_SPEED:float=6.2
 var sprint_requested:bool=false
+const SWIM_SPEED:float=2.35
+const SWIM_SPRINT_SPEED:float=3.65
+var swim_sprint_ticks:int=0
+var swim_normal_ticks:int=0
+var swim_sprint_distance:float=0.0
+var swim_normal_distance:float=0.0
+var swim_sprint_seen:int=0
+var swim_sprint_released:int=0
 var locomotion_mode:String="idle"
 var swimming_mode:String="stroke"
 var still_water_time:float=0
@@ -57,13 +65,17 @@ func update_land_pose(dir:Vector2)->void:
 func begin_swim()->void:
 	swimming_mode="stroke";still_water_time=0
 	super.begin_swim()
+func swim_move_speed(dir:Vector2)->float:
+	return SWIM_SPRINT_SPEED if sprint_requested and dir.length()>.12 and state=="swim" else SWIM_SPEED
 func swim_target_height(floor_y:float,dir:Vector2)->float:
 	# Upright treading target keeps head above surface without floating feet on the bed.
 	var y:float=.09 if dir.length()<.06 else WATER_Y-.015
 	return maxf(y,floor_y+HALF+.025)
 func update_swim_pose(delta:float,dir:Vector2)->void:
+	var previous:=swimming_mode
 	if dir.length()<.06:
 		still_water_time+=delta
+		anim.speed_scale=1.0
 		if still_water_time>=.08:
 			if swimming_mode!="tread":
 				swimming_mode="tread";play_clip(TREAD,.10)
@@ -72,8 +84,12 @@ func update_swim_pose(delta:float,dir:Vector2)->void:
 	else:
 		still_water_time=0
 		if swimming_mode=="tread":
-			tread_resume_count+=1;swimming_mode="stroke";play_clip("River_Swim_Authored",.12)
+			tread_resume_count+=1;play_clip("River_Swim_Authored",.12)
+		swimming_mode="sprint_stroke" if sprint_requested and dir.length()>.12 else "stroke"
+		if previous!="sprint_stroke" and swimming_mode=="sprint_stroke":swim_sprint_seen+=1
 		super.update_swim_pose(delta,dir)
+		anim.speed_scale=1.55 if swimming_mode=="sprint_stroke" else 1.0
+	if previous=="sprint_stroke" and swimming_mode!="sprint_stroke":swim_sprint_released+=1
 func can_aim()->bool:
 	return hp>0 and state=="land" and is_on_floor() and Water.depth(position.x,position.z)<=Water.DRY_DEPTH
 func set_aim_target(target:Vector3)->void:
@@ -132,6 +148,10 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 		var distance:=Vector2(position.x-before.x,position.z-before.z).length()
 		if sprint_requested:sprint_ticks+=1;sprint_distance+=distance
 		else:normal_ticks+=1;normal_distance+=distance
+	if previous=="swim" and state=="swim" and axis.length()>.90:
+		var moved:=Vector2(position.x-before.x,position.z-before.z).length()
+		if swimming_mode=="sprint_stroke":swim_sprint_ticks+=1;swim_sprint_distance+=moved
+		else:swim_normal_ticks+=1;swim_normal_distance+=moved
 	if state=="swim" and swimming_mode=="tread":
 		tread_samples+=1
 		var pose:=swim_audit.measure()
@@ -143,4 +163,4 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 func pop_shot()->Dictionary:
 	var s:=shot_pending.duplicate(true);shot_pending.clear();return s
 func abilities_report()->Dictionary:
-	return {"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}
+	return {"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}

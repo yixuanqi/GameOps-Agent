@@ -240,6 +240,8 @@ func land_move_speed()->float:
 	return 3.8
 func update_land_pose(dir:Vector2)->void:
 	play_clip(("Walking_A" if state=="wade" else "Running_A") if dir.length()>0.12 else "Idle",0.06)
+func swim_move_speed(_dir:Vector2)->float:
+	return 2.35
 func swim_target_height(floor_y:float, _dir:Vector2)->float:
 	return maxf(WATER_Y-0.015,floor_y+HALF+0.025)
 func update_swim_pose(delta:float,_dir:Vector2)->void:
@@ -272,7 +274,8 @@ func _advance_state(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 		if dir.length()>0.05:
 			land_direction=dir.normalized()
 			visual.rotation.y=lerp_angle(visual.rotation.y,atan2(dir.x,dir.y),minf(1.0,delta*8.0))
-		velocity.x=dir.x*2.35;velocity.z=dir.y*2.35
+		var swim_speed:=swim_move_speed(dir)
+		velocity.x=dir.x*swim_speed;velocity.z=dir.y*swim_speed
 		var floor_y:float=Water.surface(position.x,position.z)
 		var target:=swim_target_height(floor_y,dir)
 		velocity.y=clampf((target-position.y)*8.0,-2.5,3.2)
