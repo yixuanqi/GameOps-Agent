@@ -3,7 +3,7 @@ const Actor=preload("res://scripts/river_actor.gd")
 const SIZE:float=24.0
 const STEP:float=1.0
 const START:=Vector2(-8.2,2.0)
-const WATER_HALF:float=3.35
+const WATER_HALF:float=4.25
 const GRASS:Array[Color]=[Color("#8aaf63"),Color("#92b76d"),Color("#83a95e"),Color("#799e58"),Color("#8cac64")]
 const LEAF:Array[Color]=[Color("#477c54"),Color("#60934e"),Color("#719e55"),Color("#3e7150"),Color("#56864d")]
 const STONE:Array[Color]=[Color("#818b83"),Color("#98a094"),Color("#707f7e"),Color("#9b9e87")]
@@ -16,7 +16,7 @@ var prop_count:int=0
 var rejected:int=0
 var contact_max:float=0.0
 var river:Area3D
-var player:CharacterBody3D
+var player:Actor
 var camera:Camera3D
 var water_fx:Node3D
 var wake_a:MeshInstance3D
