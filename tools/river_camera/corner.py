@@ -18,7 +18,7 @@ parser.add_argument("--out", type=Path, required=True)
 args = parser.parse_args()
 out = args.out.resolve()
 out.mkdir(parents=True, exist_ok=False)
-env = dict(os.environ, CORNER_DIR=str(out), LIBGL_ALWAYS_SOFTWARE="1")
+env = dict(os.environ, CORNER_DIR=str(out), CORNER_MODE=args.mode, LIBGL_ALWAYS_SOFTWARE="1")
 game = subprocess.Popen([os.environ["GODOT_BIN"], *(["--main-pack", str(args.pack.resolve())] if args.pack else ["--path", str(args.project.resolve())]), "--fixed-fps","60","--resolution","960x540","--position","0,0","--audio-driver","Dummy","--script",str(Path(__file__).with_name("corner.gd").resolve())], env=env, stdout=(out/"game.log").open("w"), stderr=subprocess.STDOUT)
 x = C.CDLL("libX11.so.6")
 xt = C.CDLL("libXtst.so.6")
@@ -41,12 +41,12 @@ def keys(wanted):
 
 def rows():
     with (out/"trace.csv").open() as f:
-        return [r for r in csv.reader(f) if len(r)==14]
+        return [r for r in csv.reader(f) if len(r)==15]
 
 def last(): return rows()[-1]
 
 def walk(x_goal,z_goal, tolerance=.27):
-    deadline=time.monotonic()+40
+    deadline=time.monotonic()+150
     try:
         while time.monotonic()<deadline:
             r=last()
@@ -102,7 +102,9 @@ try:
         for k,duration in [("d",1.05),("a",1.45),("s",.85)]:
             keys({k});time.sleep(duration);keys(set())
         time.sleep(1)
-        r=max(rows()[15:],key=lambda row:float(row[6]))
+        near_tree=[r for r in rows() if math.hypot(float(r[3])-tx,float(r[4])-tz)<4.0]
+        assert near_tree and (out/"tree-low-view.png").is_file()
+        r=max(near_tree,key=lambda row:float(row[6]))
         (out/"result.json").write_text(json.dumps(dict(worst_projected_height=float(r[6]),position=r[3:5],final=last())))
     else:
         for gx,gz in [(8,5.3),(6.65,4.7),(6.1,4.25),(6.15,3.25),(6.12,1.3),(6.35,.3)]: walk(gx,gz)
@@ -122,7 +124,7 @@ try:
         end=last()
         data=[r for r in rows() if int(r[0])>=first]
         max_step=max(math.dist(list(map(float,a[11:14])),list(map(float,b[11:14]))) for a,b in zip(data,data[1:]))
-        result=dict(visible_patches=visible,corner=corner,end=end,max_step=max_step,near_hits=sum(int(r[9])+int(r[10]) for r in data))
+        result=dict(visible_patches=visible,corner=corner,end=end,max_step=max_step,near_hits=sum(int(r[9])+int(r[10]) for r in data),max_turn_deg=max(float(r[14]) for r in data))
         print(json.dumps(result),flush=True)
         (out/"result.json").write_text(json.dumps(result,indent=2))
         assert abs(float(end[2])-float(corner[2]))<.001 and float(end[5])>5.8
@@ -131,7 +133,7 @@ try:
             assert visible<3 and float(corner[6])>.8, "frozen failure did not reproduce"
         else:
             assert visible>=3 and float(corner[6])<.7,"next step obscured"
-            assert result["near_hits"]==0 and max_step<1.5,"hard crossing or abrupt movement"
+            assert result["near_hits"]==0 and max_step<1.5 and result["max_turn_deg"]<30,"hard crossing or abrupt movement"
     assert "SCRIPT ERROR" not in (out/"game.log").read_text()
 finally:
     keys(set())

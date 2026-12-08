@@ -88,7 +88,9 @@ func query(p:Vector3,motion:Vector3=Vector3.ZERO,include_trees:bool=true)->Physi
 	return q
 func safe_distance(focus:Vector3,wanted:Vector3,include_trees:bool=false)->float:
 	var motion:=wanted-focus
-	var r:=get_world_3d().direct_space_state.cast_motion(query(focus,motion,include_trees))
+	var radial_query := query(focus,motion,include_trees)
+	if include_trees: radial_query.collision_mask |= SHELL_MASK
+	var r:=get_world_3d().direct_space_state.cast_motion(radial_query)
 	hard_samples+=1
 	if r.size()>=2 and r[0]<.9999:
 		blocked_samples+=1

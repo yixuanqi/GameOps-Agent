@@ -5,6 +5,9 @@ var prev := Vector3.INF
 var location: Vector3
 var probes: Array[MeshInstance3D] = []
 var saved := false
+var tree_peak := -1.0
+var saving_tree := false
+var previous_view := Vector3.ZERO
 var obs_dir: String
 
 func _initialize(): call_deferred("begin")
@@ -51,11 +54,23 @@ func sample():
 	prev=centre
 	var head:Vector3=h.audit.pos("head")
 	var height:float=absf(cam.unproject_position(head+Vector3.UP*.25).y-cam.unproject_position(h.position+Vector3.DOWN*.85).y)/viewport_size.y
-	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z]))
+	var facing := -cam.global_basis.z
+	var turn_degrees := rad_to_deg(previous_view.angle_to(facing)) if previous_view!=Vector3.ZERO else 0.0
+	previous_view=facing
+	if OS.get_environment("CORNER_MODE")=="trees" and Vector2(h.position.x-location.x,h.position.z-location.z).length()<4.0 and height>tree_peak+.015 and not saving_tree:
+		tree_peak=height
+		saving_tree=true
+		call_deferred("save_tree_frame")
+	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z,turn_degrees]))
 	stream.flush()
 	if not saved and FileAccess.file_exists(obs_dir+"/inspect"):
 		saved=true
 		call_deferred("render_check")
+
+func save_tree_frame():
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(obs_dir+"/tree-low-view.png")
+	saving_tree=false
 
 func render_check():
 	await RenderingServer.frame_post_draw
