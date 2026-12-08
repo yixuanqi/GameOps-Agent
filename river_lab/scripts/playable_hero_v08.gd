@@ -1,0 +1,146 @@
+extends "res://scripts/battle_hero_v06.gd"
+# New ability layer, only used by playable scene. Keep old controller physics and audits.
+const TREAD:String="River_Tread_Authored"
+const AIM:String="River_Bow_Aim"
+const RELEASE:String="River_Bow_Release"
+const WALK_SPEED:float=3.8
+const SPRINT_SPEED:float=6.2
+var sprint_requested:bool=false
+var locomotion_mode:String="idle"
+var swimming_mode:String="stroke"
+var still_water_time:float=0
+var tread_samples:int=0
+var tread_stable_samples:int=0
+var tread_bad_frames:int=0
+var tread_max_pitch:float=0
+var tread_head_clearance:float=999
+var tread_resume_count:int=0
+var sprint_ticks:int=0
+var normal_ticks:int=0
+var sprint_distance:float=0
+var normal_distance:float=0
+var aim_target:Vector3=Vector3.ZERO
+var aim_charge:float=0
+var aim_starts:int=0
+var aim_cancels:int=0
+var shots_requested:int=0
+var shot_pending:Dictionary={}
+var bow_drawn:bool=false
+var bow_release_pending:bool=false
+var bow_pose_bad:int=0
+var bow_pose_samples:int=0
+var ability_admission:Dictionary={}
+func tune_combat()->bool:
+	if not super.tune_combat():return false
+	for clip:String in [TREAD,AIM,RELEASE]:
+		if not anim.has_animation(clip):
+			push_error("Missing dedicated ability clip "+clip);return false
+		anim.get_animation(clip).loop_mode=Animation.LOOP_LINEAR if clip==TREAD else Animation.LOOP_NONE
+		var r:=swim_audit.scan(clip)
+		ability_admission[clip]=r
+		if not bool(r.get("valid",false)) or int(r.get("penetration_frames",1))!=0:
+			push_error("Ability pose rejected "+clip+" "+str(r.get("min_core_clearance_m")));return false
+	anim.stop();skeleton.reset_bone_poses()
+	active_clip="";play_clip("Idle");anim.advance(0)
+	return true
+func land_move_speed()->float:
+	return SPRINT_SPEED if sprint_requested else WALK_SPEED
+func update_land_pose(dir:Vector2)->void:
+	if state=="land" and dir.length()>.12:
+		locomotion_mode="sprint" if sprint_requested else "run"
+		play_clip("Running_A",.10)
+		anim.speed_scale=1.45 if sprint_requested else 1.0
+	else:
+		locomotion_mode="wade" if state=="wade" else "idle"
+		super.update_land_pose(dir)
+		anim.speed_scale=1.0
+func begin_swim()->void:
+	swimming_mode="stroke";still_water_time=0
+	super.begin_swim()
+func swim_target_height(floor_y:float,dir:Vector2)->float:
+	# Upright treading target keeps head above surface without floating feet on the bed.
+	var y:float=.09 if dir.length()<.06 else WATER_Y-.015
+	return maxf(y,floor_y+HALF+.025)
+func update_swim_pose(delta:float,dir:Vector2)->void:
+	if dir.length()<.06:
+		still_water_time+=delta
+		if still_water_time>=.08:
+			if swimming_mode!="tread":
+				swimming_mode="tread";play_clip(TREAD,.10)
+			visual.rotation.x=lerpf(visual.rotation.x,.06,minf(1.0,delta*13.0))
+		else:super.update_swim_pose(delta,dir)
+	else:
+		still_water_time=0
+		if swimming_mode=="tread":
+			tread_resume_count+=1;swimming_mode="stroke";play_clip("River_Swim_Authored",.12)
+		super.update_swim_pose(delta,dir)
+func can_aim()->bool:
+	return hp>0 and state=="land" and is_on_floor() and Water.depth(position.x,position.z)<=Water.DRY_DEPTH
+func set_aim_target(target:Vector3)->void:
+	aim_target=target
+func begin_bow(target:Vector3)->bool:
+	if not can_aim():return false
+	aim_target=target;aim_charge=0;aim_starts+=1;bow_drawn=true
+	input_buffer=0;velocity=Vector3.ZERO
+	transition("bow_aim");audit.set_equipped(false)
+	play_clip(AIM,.10)
+	return true
+func release_bow()->bool:
+	if state!="bow_aim" or not bow_drawn:return false
+	bow_drawn=false;bow_release_pending=true
+	transition("bow_release");play_clip(RELEASE,.055)
+	return true
+func cancel_bow()->void:
+	if bow_drawn or state in ["bow_aim","bow_release"]:aim_cancels+=1
+	bow_drawn=false;bow_release_pending=false;shot_pending.clear()
+	if state in ["bow_aim","bow_release"]:
+		transition("land");audit.set_equipped(true);play_clip("Idle",.10)
+func take_damage(amount:int,source:String)->Dictionary:
+	cancel_bow()
+	return super.take_damage(amount,source)
+func _bow_advance(delta:float,axis:Vector2)->void:
+	sim_time+=delta;state_time+=delta
+	var direction:=Vector2(aim_target.x-position.x,aim_target.z-position.z)
+	if direction.length()>.08:
+		land_direction=direction.normalized()
+		visual.rotation.y=lerp_angle(visual.rotation.y,atan2(direction.x,direction.y),minf(1.0,delta*22.0))
+	visual.rotation.x=0
+	var move:=axis.limit_length(1.0)*1.10 if state=="bow_aim" else Vector2.ZERO
+	var next:=position+Vector3(move.x,0,move.y)*delta
+	if Water.depth(next.x,next.z)>Water.DRY_DEPTH:move=Vector2.ZERO
+	velocity.x=move.x;velocity.z=move.y;velocity.y=0 if is_on_floor() else velocity.y-11*delta
+	move_and_slide()
+	if Water.depth(position.x,position.z)>Water.DRY_DEPTH:
+		cancel_bow();return
+	if state=="bow_aim":aim_charge=minf(1.0,aim_charge+delta/.65)
+	anim.advance(delta);skeleton.force_update_all_bone_transforms()
+	var audit_pose:=swim_audit.measure()
+	bow_pose_samples+=1
+	if int(audit_pose.get("inside_vertices",1))>0:bow_pose_bad+=1
+	if state=="bow_release" and bow_release_pending and state_time>=.07:
+		bow_release_pending=false;shots_requested+=1
+		shot_pending={"target":aim_target,"charge":aim_charge,"number":shots_requested}
+	if state=="bow_release" and state_time>=.40:
+		transition("land");audit.set_equipped(true);play_clip("Idle",.10)
+	record_frame()
+func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
+	if state in ["bow_aim","bow_release"]:
+		_bow_advance(delta,axis);return
+	var before:=position;var previous:=state
+	super.advance(delta,axis,attack,jump)
+	if previous=="land" and state=="land" and axis.length()>.90:
+		var distance:=Vector2(position.x-before.x,position.z-before.z).length()
+		if sprint_requested:sprint_ticks+=1;sprint_distance+=distance
+		else:normal_ticks+=1;normal_distance+=distance
+	if state=="swim" and swimming_mode=="tread":
+		tread_samples+=1
+		var pose:=swim_audit.measure()
+		if int(pose.get("inside_vertices",1))>0:tread_bad_frames+=1
+		if still_water_time>=.30:
+			tread_stable_samples+=1;tread_max_pitch=maxf(tread_max_pitch,absf(visual.rotation.x))
+			var height:=audit.pos("head").y-WATER_Y
+			tread_head_clearance=minf(tread_head_clearance,height)
+func pop_shot()->Dictionary:
+	var s:=shot_pending.duplicate(true);shot_pending.clear();return s
+func abilities_report()->Dictionary:
+	return {"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}

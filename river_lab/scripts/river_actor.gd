@@ -235,6 +235,15 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 		if entered_water:shore_pose=swim_audit.shore_probe(axis.limit_length(1.0))
 	if state.begins_with("attack"):audit.live(active_clip,state_time)
 	record_frame()
+# Extension seams preserve the approved V0.4 default motion and shoreline behavior.
+func land_move_speed()->float:
+	return 3.8
+func update_land_pose(dir:Vector2)->void:
+	play_clip(("Walking_A" if state=="wade" else "Running_A") if dir.length()>0.12 else "Idle",0.06)
+func swim_target_height(floor_y:float, _dir:Vector2)->float:
+	return maxf(WATER_Y-0.015,floor_y+HALF+0.025)
+func update_swim_pose(delta:float,_dir:Vector2)->void:
+	visual.rotation.x=lerpf(visual.rotation.x,1.36,minf(1.0,delta*8.5))
 func _advance_state(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 	var dir:=axis.limit_length(1.0)
 	read_water()
@@ -265,10 +274,10 @@ func _advance_state(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 			visual.rotation.y=lerp_angle(visual.rotation.y,atan2(dir.x,dir.y),minf(1.0,delta*8.0))
 		velocity.x=dir.x*2.35;velocity.z=dir.y*2.35
 		var floor_y:float=Water.surface(position.x,position.z)
-		var target:=maxf(WATER_Y-0.015,floor_y+HALF+0.025)
+		var target:=swim_target_height(floor_y,dir)
 		velocity.y=clampf((target-position.y)*8.0,-2.5,3.2)
 		move_and_slide()
-		visual.rotation.x=lerpf(visual.rotation.x,1.36,minf(1.0,delta*8.5))
+		update_swim_pose(delta,dir)
 		swim_distance=maxf(swim_distance,Vector2(position.x-swim_start.x,position.z-swim_start.z).length())
 		
 		# Re-evaluate AFTER movement as well: no stale stroke on a dry bank.
@@ -308,8 +317,8 @@ func _advance_state(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 	if dir.length()>0.05:
 		land_direction=dir.normalized()
 		visual.rotation.y=lerp_angle(visual.rotation.y,atan2(dir.x,dir.y),minf(1.0,delta*11.0))
-	var speed:float=2.65 if state=="wade" else 3.8
+	var speed:float=2.65 if state=="wade" else land_move_speed()
 	velocity.x=dir.x*speed;velocity.z=dir.y*speed
 	velocity.y=0.0 if is_on_floor() else velocity.y-11.0*delta
 	move_and_slide()
-	play_clip(("Walking_A" if state=="wade" else "Running_A") if dir.length()>0.12 else "Idle",0.06)
+	update_land_pose(dir)

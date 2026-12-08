@@ -1,6 +1,7 @@
 extends "res://scripts/river_scene.gd"
 # V0.7 playable-first scene. Native imported enemies, no auto replay unless requested.
-const Fighter=preload("res://scripts/battle_hero_v06.gd")
+const Fighter=preload("res://scripts/playable_hero_v08.gd")
+const Archery=preload("res://scripts/river_archery.gd")
 const Creature=preload("res://scripts/imported_enemy.gd")
 const Whitewater=preload("res://scripts/shore_whitewater.gd")
 const Life=preload("res://scripts/river_life_v06.gd")
@@ -9,6 +10,21 @@ const CONTACT_LIMIT:float=.22
 var hero:Fighter
 var guards:Array[Creature]=[]
 var whitewater:Whitewater
+var archery:Archery
+var ability_test:bool=false
+var ability_stage:int=0
+var ability_time:float=0
+var ability_start_hp:int=0
+var arrow_damage_events:Array[Dictionary]=[]
+var aim_pressed:bool=false
+var aim_released:bool=false
+var right_held:bool=false
+var crosshair:Label
+var sprint_logged:bool=false
+var sprint_release_logged:bool=false
+var bow_held_logged:bool=false
+var no_aim_in_water:bool=false
+var sprint_release_ticks:int=0
 var input_smoke:bool=false
 var manual_start:=Vector3.ZERO
 var manual_move_m:float=0.0
@@ -75,15 +91,16 @@ func _ready()->void:
 	if not visual_ready:return
 	var args:=OS.get_cmdline_user_args()
 	input_smoke="--input-smoke" in args
+	ability_test="--ability-test" in args
 	auto_mode=automated or "--demo" in args or bool(get_tree().get_meta("river_demo_mode",false))
-	if input_smoke:auto_mode=false
+	if input_smoke or ability_test:auto_mode=false
 	hero=player as Fighter
 	if hero==null or not hero.configure("hero",100,34,Color.WHITE) or not hero.tune_combat():
 		push_error("Battle hero setup failed");get_tree().quit(2);return
 	for i in range(2):
-		var e:=Creature.new();e.name="WaterSlime" if i==0 else "RiverFrog";add_child(e)
+		var e:=Creature.new();e.name="WaterSlime" if i==0 else "LittleFox";add_child(e)
 		var p:=encounter_point(i)
-		e.setup("slime" if i==0 else "frog","guard_a" if i==0 else "guard_b",Vector3(p.x,surface_y(p.x,p.y)+(.61 if i==0 else .52),p.y))
+		e.setup("slime" if i==0 else "fox","guard_a" if i==0 else "guard_b",Vector3(p.x,surface_y(p.x,p.y)+(.61 if i==0 else .52),p.y))
 		if not e.source_ok:push_error("Mature model import failed");get_tree().quit(2);return
 		guards.append(e)
 	benchmark="--benchmark" in OS.get_cmdline_user_args()
@@ -100,6 +117,8 @@ func _ready()->void:
 	make_battle_hud()
 	make_sparks()
 	whitewater=Whitewater.new();whitewater.name="BankWhitewater";add_child(whitewater);whitewater.setup()
+	archery=Archery.new();archery.name="Archery";add_child(archery)
+	if not archery.setup(self,hero):push_error("Bow/arrow asset setup failed");get_tree().quit(2);return
 	if not auto_mode:
 		var spawn:=Vector2(-9.1*travel_sign,start_z+3.3)
 		hero.position=Vector3(spawn.x,surface_y(spawn.x,spawn.y)+.88,spawn.y)
@@ -174,7 +193,7 @@ func auto_fight(e:Creature)->Dictionary:
 			elif hero.attack_cooldown<=0.0 and hero.forward_vector().dot(Vector3(to.x,0,to.y))>.90:attack=true
 	return {"axis":direction,"attack":attack}
 func contact_active(clip:String,t:float)->bool:
-	if clip in ["Slime_Bounce","Frog_Pounce"]:return t>=.30 and t<=.64
+	if clip in ["Slime_Bounce","Fox_Pounce"]:return t>=.30 and t<=.64
 	return Melee.active(clip,t)
 func hit_attempt(a,b)->void:
 	if not a.alive() or not b.alive() or not a.state.begins_with("attack"):return
@@ -248,15 +267,18 @@ func make_manual_hud()->void:
 		if layer is CanvasLayer:
 			for n:Node in layer.get_children():
 				if n is Label and (n as Label).text.begins_with("M  manual"):
-					(n as Label).text="WASD  MOVE     J / LMB  ATTACK     SPACE  JUMP     F1  DEMO     R  RESTART"
+					(n as Label).text="WASD MOVE   SHIFT SPRINT   LMB / J SWORD   RMB HOLD/RELEASE BOW   SPACE JUMP   F1 DEMO   R RESTART"
 	var layer:=CanvasLayer.new();add_child(layer)
 	manual_hint=Label.new();manual_hint.position=Vector2(26,111)
 	var style:=LabelSettings.new();style.font_size=15;style.font_color=Color("#f6f2d9");style.outline_size=5;style.outline_color=Color("#2b463f")
-	manual_hint.label_settings=style;manual_hint.text="PLAY MODE  /  Move toward the slime. Cross the river to find the frog.";layer.add_child(manual_hint)
+	manual_hint.label_settings=style;manual_hint.text="PLAY MODE  /  Move toward the slime. Cross the river to find the fox.";layer.add_child(manual_hint)
 	fps_label=Label.new();fps_label.position=Vector2(1090,20);fps_label.label_settings=style;layer.add_child(fps_label)
+	crosshair=Label.new();crosshair.text="+";crosshair.label_settings=style;crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE;crosshair.visible=false;layer.add_child(crosshair)
 func _input(event:InputEvent)->void:
 	if not scene_ok or auto_mode:return
 	if event is InputEventKey:
+		if event.physical_keycode==KEY_SHIFT:
+			held[KEY_SHIFT]=event.pressed
 		if event.physical_keycode in [KEY_W,KEY_A,KEY_S,KEY_D]:
 			held[event.physical_keycode]=event.pressed
 			if event.pressed and not event.echo:input_seen["move"]+=1;manual_started=true
@@ -265,7 +287,11 @@ func _input(event:InputEvent)->void:
 				input_seen["keyboard_attack"]+=1;pending_attack=1.25;action_source="keyboard_attack";manual_started=true
 			if event.physical_keycode==KEY_SPACE:
 				input_seen["jump"]+=1;pending_jump=.60;manual_started=true
-	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
+		right_held=event.pressed
+		if event.pressed:aim_pressed=true;manual_started=true
+		else:aim_released=true
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not right_held:
 		input_seen["mouse_attack"]+=1;pending_attack=1.25;action_source="mouse_attack";manual_started=true
 func _unhandled_input(event:InputEvent)->void:
 	if automated and not input_smoke:return
@@ -276,11 +302,64 @@ func _unhandled_input(event:InputEvent)->void:
 			get_tree().set_meta("river_demo_mode",not auto_mode);get_tree().reload_current_scene()
 		if event.physical_keycode==KEY_R:
 			get_tree().set_meta("river_demo_mode",false);get_tree().reload_current_scene()
-func finish_input_smoke()->void:
-	var checks:Dictionary={"default_manual":not auto_mode,"idle_stationary":idle_before_input_m<.05,"os_movement":int(input_seen["move"])>=2 and manual_move_m>1.0 and manual_move_ticks>10,"os_keyboard_attack":int(action_swings["keyboard_attack"])>=1,"os_mouse_attack":int(action_swings["mouse_attack"])>=1,"os_jump":manual_jump_count>=1 and hero.jump_peak>.55}
+func cursor_target()->Vector3:
+	var screen:=get_viewport().get_mouse_position()
+	var origin:=camera.project_ray_origin(screen);var dir:=camera.project_ray_normal(screen)
+	var ray:=PhysicsRayQueryParameters3D.create(origin,origin+dir*100.0,7,[hero.get_rid()])
+	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
+	if not hit.is_empty():return hit["position"]
+	var plane_y:float=Water.surface(hero.position.x,hero.position.z)+.45
+	var t:float=(plane_y-origin.y)/dir.y if absf(dir.y)>.001 else 12.0
+	return origin+dir*clampf(t,1.0,70.0)
+func arrow_contact(collider:Object,amount:int,point:Vector3,id:int)->bool:
+	for enemy:Creature in guards:
+		if collider!=enemy or not enemy.alive():continue
+		var change:=enemy.take_damage(amount,"hero_bow",hero.position)
+		if change.is_empty():return false
+		arrow_damage_events.append({"shot_id":id,"target":enemy.fighter_id,"before":change["before"],"after":change["after"],"damage":change["damage"],"position":str(point)})
+		emit_hit(enemy)
+		if not enemy.alive() and not defeat_order.has(enemy.fighter_id):
+			defeat_order.append(enemy.fighter_id)
+		print("BOW_DAMAGE ",JSON.stringify(arrow_damage_events[-1]))
+		return true
+	return false
+func run_ability_test(delta:float)->void:
+	ability_time+=delta
+	if ability_stage==0 and hero.is_on_floor():
+		ability_start_hp=guards[0].hp
+		if hero.begin_bow(guards[0].position):ability_stage=1;ability_time=0
+	elif ability_stage==1:
+		hero.set_aim_target(guards[0].position)
+		if hero.aim_charge>=.95:
+			hero.release_bow();ability_stage=2;ability_time=0
+	elif ability_stage==2 and hero.state=="land" and archery.landed>=1:
+		if not hero.begin_bow(hero.position+Vector3(1,-1,0)):return
+		ability_stage=3;ability_time=0
+	elif ability_stage==3 and hero.aim_charge>=.20:
+		hero.release_bow();ability_stage=4;ability_time=0
+	elif ability_stage==4 and archery.landed>=2 and hero.state=="land":
+		finish_ability_test()
+	if total_time>16:finish_ability_test()
+func finish_ability_test()->void:
+	var a:=archery.report();var abilities:=hero.abilities_report()
+	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
-	var r:Dictionary={"checks":checks,"mode":"manual","events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
+	var report:Dictionary={"checks":checks,"stage":ability_stage,"archery":a,"abilities":abilities,"damage":arrow_damage_events}
+	print("ABILITIES_RESULT ",JSON.stringify(report)," PASS=",ok)
+	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
+	if idx>=0 and idx+1<args.size():
+		var out:=FileAccess.open(args[idx+1],FileAccess.WRITE)
+		if out!=null:out.store_string(JSON.stringify(report,"  "))
+	finish_pending=true;get_tree().quit(0 if ok else 1)
+func finish_input_smoke()->void:
+	var checks:Dictionary={"default_manual":not auto_mode,"idle_stationary":idle_before_input_m<.05,"os_movement":int(input_seen["move"])>=2 and manual_move_m>1.0 and manual_move_ticks>10,"os_keyboard_attack":int(action_swings["keyboard_attack"])>=1,"os_mouse_attack":int(action_swings["mouse_attack"])>=1,"os_jump":manual_jump_count>=1 and hero.jump_peak>.55}
+	var abilities:=hero.abilities_report();var a:=archery.report()
+	checks["os_sprint"]=hero.sprint_ticks>=10 and hero.normal_ticks>=10 and float(abilities["sprint_speed_mps"])>float(abilities["normal_speed_mps"])*1.30 and sprint_release_ticks>=10
+	checks["os_right_mouse_bow"]=hero.aim_starts>=1 and hero.shots_requested==1 and a["fired"]==1 and a["flight_samples"]>0 and a["aim_visible_frames"]>5 and a["visible_weapon_conflicts"]==0
+	var ok:bool=true
+	for name:String in checks:ok=ok and bool(checks[name])
+	var r:Dictionary={"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
 	print("OS_INPUT_RESULT ",JSON.stringify(r)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
 	if idx>=0 and idx+1<args.size():
@@ -306,6 +385,7 @@ func _physics_process(delta:float)->void:
 	if hit_pause>0.00001:
 		hit_pause=maxf(0,hit_pause-delta);hitstop_frames+=1
 		life.update(delta);whitewater.update(delta);update_sparks(delta);update_camera(delta)
+		archery.update(delta)
 		return
 	phase_time+=delta
 	var axis:=Vector2.ZERO;var attack:bool=false;var jump:bool=false
@@ -334,8 +414,11 @@ func _physics_process(delta:float)->void:
 			"swim":
 				axis=Vector2(0,-1)
 				if phase_time>.15:request_capture("07-entry-splash")
-				if phase_time>1.25:request_capture("08-swim")
-				if phase_time>3.10:change_phase("exit")
+				if phase_time>.90 and phase_time<1.60:
+					axis=Vector2.ZERO
+					if phase_time>1.42:request_capture("08a-water-idle")
+				if phase_time>2.10:request_capture("08-swim")
+				if phase_time>3.80:change_phase("exit")
 			"exit":
 				axis=Vector2(travel_sign,0)
 				if hero.state=="shore_exit" and hero.state_time>.065:request_capture("09-shore-transition")
@@ -362,17 +445,43 @@ func _physics_process(delta:float)->void:
 	else:
 		axis=Vector2(float(bool(held.get(KEY_D,false)))-float(bool(held.get(KEY_A,false))),float(bool(held.get(KEY_S,false)))-float(bool(held.get(KEY_W,false)))).limit_length(1.0)
 		if axis.length()<.01:axis=Input.get_vector("move_left","move_right","move_forward","move_back")
+		hero.sprint_requested=bool(held.get(KEY_SHIFT,false)) or Input.is_physical_key_pressed(KEY_SHIFT)
 		pending_attack=maxf(0,pending_attack-delta);pending_jump=maxf(0,pending_jump-delta)
-		attack=pending_attack>0 and hero.state=="land";jump=pending_jump>0 and hero.state=="land"
+		if not ability_test:
+			if aim_pressed:
+				aim_pressed=false
+				if hero.begin_bow(cursor_target()):
+					pending_attack=0;pending_jump=0
+					if input_smoke:print("OS_BOW_AIM_STARTED")
+			if right_held and hero.state=="bow_aim":hero.set_aim_target(cursor_target())
+			if aim_released:
+				aim_released=false;hero.release_bow()
+		attack=pending_attack>0 and hero.state=="land" and not right_held
+		jump=pending_jump>0 and hero.state=="land" and not right_held
 		if attack and hero.state=="land":
 			var nearest:Creature=guards[0] if distance_xz(hero.position,guards[0].position)<distance_xz(hero.position,guards[1].position) else guards[1]
 			if nearest.alive() and distance_xz(hero.position,nearest.position)<1.6:
 				var aim:=Vector2(nearest.position.x-hero.position.x,nearest.position.z-hero.position.z)
 				if aim.length()>.01:hero.land_direction=aim.normalized();hero.visual.rotation.y=atan2(aim.x,aim.y)
 		victory=not guards[0].alive() and not guards[1].alive()
+	if ability_test:
+		run_ability_test(delta)
+		if finish_pending:return
+		axis=Vector2.ZERO;attack=false;jump=false
 	var prior_swing:=hero.swing_id;var prior_state:=hero.state;var prior_position:=hero.position
 	hero.advance(delta,axis,attack,jump)
+	if hero.state=="swim" and not hero.can_aim():no_aim_in_water=true
 	if not auto_mode:
+		if hero.sprint_ticks>=10 and input_smoke and not sprint_logged:
+			sprint_logged=true;print("OS_SPRINT_PROGRESS ",hero.sprint_ticks)
+		if sprint_logged and not hero.sprint_requested and axis.length()>.90 and hero.state=="land":
+			sprint_release_ticks+=1
+			if sprint_release_ticks>=10 and not sprint_release_logged:
+				sprint_release_logged=true;print("OS_SPRINT_RELEASED")
+		if hero.state=="bow_aim" and hero.aim_charge>=.45 and input_smoke and not bow_held_logged:
+			bow_held_logged=true;print("OS_BOW_HELD")
+		if is_instance_valid(crosshair):
+			crosshair.visible=hero.state=="bow_aim";crosshair.position=get_viewport().get_mouse_position()-Vector2(4,10)
 		if axis.length()>.05 and prior_state in ["land","wade","swim"] and hero.state in ["land","wade","swim"]:
 			manual_move_ticks+=1
 			manual_move_m+=distance_xz(hero.position,prior_position)
@@ -389,7 +498,7 @@ func _physics_process(delta:float)->void:
 		if input_smoke and prior_state=="jump" and hero.state!="jump":print("OS_JUMP_COMPLETED ",hero.jump_peak)
 		if is_instance_valid(fps_label):fps_label.text=str(Engine.get_frames_per_second())+" FPS"
 		if is_instance_valid(manual_hint):
-			manual_hint.text="VICTORY  /  R to restart" if victory else ("DEFEATED  /  R to restart" if not hero.alive() else ("Cross the river and defeat the frog." if not guards[0].alive() else "Move toward the slime. J / mouse to attack."))
+			manual_hint.text="VICTORY  /  R to restart" if victory else ("DEFEATED  /  R to restart" if not hero.alive() else ("Cross the river and defeat the little fox." if not guards[0].alive() else "Move toward the slime. J / mouse to attack."))
 	for e:Creature in guards:guard_input(e,delta)
 	# Both participants are advanced before resolving contacts. No scripted HP edits or kill timers.
 	for e:Creature in guards:
@@ -397,8 +506,10 @@ func _physics_process(delta:float)->void:
 		hit_attempt(hero,e)
 	if hero.entered_water and water_entry_t<0.0:water_entry_t=total_time
 	if hero.exited_water and dry_exit_t<0.0:dry_exit_t=total_time
-	life.update(delta);whitewater.update(delta);update_sparks(delta);update_camera(delta);update_fx()
-	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+hero.state.to_upper()+"  •  "+hero.active_clip
+	life.update(delta);whitewater.update(delta);update_sparks(delta);update_camera(delta);update_fx();archery.update(delta)
+	if input_smoke and archery.fired>0 and not has_meta("os_arrow_logged"):
+		set_meta("os_arrow_logged",true);print("OS_BOW_FIRED")
+	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+(("TREAD WATER" if hero.swimming_mode=="tread" else "SWIM") if hero.state=="swim" else ("SPRINT" if hero.state=="land" and hero.locomotion_mode=="sprint" else hero.state.to_upper()))+"  •  "+hero.active_clip
 	battle_hud.text="HERO %d/%d     GUARDS %d/2    %s"%[hero.hp,hero.max_hp,defeat_order.size(),"VICTORY" if victory else ("DEFEATED" if not hero.alive() else phase.replace("_"," ").to_upper())]
 	if physics_ms.size()<30000:physics_ms.append(float(Time.get_ticks_usec()-tick_start)/1000.0)
 	if input_smoke and total_time>65.0:finish_input_smoke();return
@@ -427,6 +538,7 @@ func write_battle_report(completed:bool)->void:
 	var depth:=sample_depth_geometry()
 	var pose:=hero.swim_audit.report()
 	var creature_reports:Array[Dictionary]=[guards[0].report(),guards[1].report()]
+	var abilities:=hero.abilities_report()
 	var checks:Dictionary={
 		"completed":completed and phase=="done",
 		"two_enemies":guards.size()==2 and guards[0].hp==0 and guards[1].hp==0 and guards[0].death_finished and guards[1].death_finished,
@@ -434,7 +546,7 @@ func write_battle_report(completed:bool)->void:
 		"valid_hit_ledger":valid_events and keys.size()==combat_events.size() and int(health["hero"])==hero.hp and int(health["guard_a"])==guards[0].hp and int(health["guard_b"])==guards[1].hp,
 		"ordered_encounters":defeat_order==["guard_a","guard_b"] and near_done_t>0 and water_entry_t>near_done_t and dry_exit_t>water_entry_t and far_done_t>dry_exit_t,
 		"attacks_and_rig":hero.attack_count>=4 and hero.attack_drift<.06 and hero.audit.live_severe==0 and hero_hit_clips.size()>=2,
-		"distinct_creatures":guards[0].species=="slime" and guards[1].species=="frog" and guards[0].pose_motion>.01 and guards[1].pose_motion>.01 and guards[0].source_ok and guards[1].source_ok and guards[0].contact_samples>100 and guards[1].contact_samples>100,
+		"distinct_creatures":guards[0].species=="slime" and guards[1].species=="fox" and guards[0].pose_motion>.01 and guards[1].pose_motion>.01 and guards[0].source_ok and guards[1].source_ok and guards[0].contact_samples>100 and guards[1].contact_samples>100,
 		"telegraph_and_hitstop":guards[0].telegraph_frames>10 and guards[1].telegraph_frames>10 and hitstop_count==combat_events.size() and hitstop_frames>=hitstop_count*2 and hitstop_frames<=hitstop_count*4,
 		"creature_motion":guards[0].attack_displacement>.10 and guards[1].attack_displacement>.10 and guards[0].max_wet_depth<.08 and guards[1].max_wet_depth<.08,
 		"jump_swim":hero.jump_peak>.55 and hero.water_contact and hero.swim_distance>3.0 and hero.swim_bone_motion>.02 and hero.swim_entries==1 and hero.swim_exits==1,
@@ -442,12 +554,13 @@ func write_battle_report(completed:bool)->void:
 		"depth":bool(depth["pass"]),
 		"aquatic_life":bool(life_result["pass"]),
 		"shore_whitewater":bool(whitewater.report()["pass"]),
-		"captures":capture_path=="" or capture_count==16
+		"water_idle":hero.tread_stable_samples>=12 and hero.tread_max_pitch<.28 and hero.tread_head_clearance>.10 and hero.tread_bad_frames==0 and hero.tread_resume_count>=1 and no_aim_in_water,
+		"captures":capture_path=="" or capture_count==17
 	}
 	var ok:bool=true
 	for k:String in checks:ok=ok and bool(checks[k])
 	var report:Dictionary={"checks":checks,"time_s":total_time,"phase":phase,"phases":phase_log,"hero_hp":hero.hp,"hero_hits":hero.hit_count,"hero_received":hero.hits_received,"enemy_hp":[guards[0].hp,guards[1].hp],"enemy_hits":[guards[0].hit_count,guards[1].hit_count],"defeat_order":defeat_order,"near_defeat_s":near_done_t,"water_entry_s":water_entry_t,"dry_exit_s":dry_exit_t,"far_defeat_s":far_done_t,"max_blade_gap_m":max_contact,"min_blade_gap_m":min_contact,"hit_events":combat_events,"swing_attempts":swing_attempts,"river_life":life_result,"jump_m":hero.jump_peak,"swim_distance_m":hero.swim_distance,"shore_hazard_frames":hero.shore_hazard_frames,"swim_pose_penetration_frames":hero.swim_audit.live_bad,"captures":capture_count,"props":prop_count,"reverse":travel_sign<0}
-	report["shore_whitewater"]=whitewater.report();report["creatures"]=creature_reports;report["hitstop_count"]=hitstop_count;report["hitstop_frames"]=hitstop_frames;report["hero_hit_clips"]=hero_hit_clips;report["attack_blends"]=hero.attack_blends
+	report["abilities"]=abilities;report["shore_whitewater"]=whitewater.report();report["creatures"]=creature_reports;report["hitstop_count"]=hitstop_count;report["hitstop_frames"]=hitstop_frames;report["hero_hit_clips"]=hero_hit_clips;report["attack_blends"]=hero.attack_blends
 	report["timing"]={"benchmark":benchmark,"render_wall":frame_stats(frame_ms),"physics_cpu":frame_stats(physics_ms),"renderer":RenderingServer.get_current_rendering_method(),"gpu":RenderingServer.get_video_adapter_name()}
 	print("BATTLE_RESULT ",JSON.stringify(report)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
