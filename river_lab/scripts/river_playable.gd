@@ -7,6 +7,16 @@ const Whitewater=preload("res://scripts/shore_whitewater.gd")
 const Life=preload("res://scripts/river_life_v06.gd")
 const Melee=preload("res://scripts/melee_rules.gd")
 const CONTACT_LIMIT:float=.22
+const CameraRig=preload("res://scripts/third_person_camera_rig.gd")
+var orbit_camera:CameraRig
+var left_down:bool=false
+var left_drag:bool=false
+var left_path:Vector2=Vector2.ZERO
+var left_started_ms:int=0
+var drag_count:int=0
+var drag_attack_baseline:int=0
+var drag_false_attacks:int=0
+var aim_center_frames:int=0
 var hero:Fighter
 var guards:Array[Creature]=[]
 var whitewater:Whitewater
@@ -86,15 +96,22 @@ func land_color(x:float,z:float)->Color:
 		var d:=Vector2(x,z).distance_to(encounter_point(i))
 		if d<3.0:col=col.lerp(Color("#b4b27d"),(1.0-d/3.0)*.33)
 	return col
+func recolor(n:Node3D,role:String,box:AABB,variation:int)->void:
+	super.recolor(n,role,box,variation)
+	if orbit_camera!=null:orbit_camera.register_prop(n,role)
 func _ready()->void:
+	orbit_camera=CameraRig.new();orbit_camera.name="ThirdPersonCameraRig";add_child(orbit_camera)
 	super._ready()
 	if not visual_ready:return
 	var args:=OS.get_cmdline_user_args()
+	var capture_index:=args.find("--manual-captures")
+	if capture_index>=0 and capture_index+1<args.size() and DisplayServer.get_name()!="headless":capture_path=args[capture_index+1]
 	input_smoke="--input-smoke" in args
 	ability_test="--ability-test" in args
 	auto_mode=automated or "--demo" in args or bool(get_tree().get_meta("river_demo_mode",false))
 	if input_smoke or ability_test:auto_mode=false
 	hero=player as Fighter
+	orbit_camera.configure(camera,hero)
 	if hero==null or not hero.configure("hero",100,34,Color.WHITE) or not hero.tune_combat():
 		push_error("Battle hero setup failed");get_tree().quit(2);return
 	for i in range(2):
@@ -234,6 +251,9 @@ func hit_attempt(a,b)->void:
 func update_camera(delta:float)->void:
 	if not scene_ok:
 		super.update_camera(delta);return
+	if not auto_mode:
+		orbit_camera.update(delta,hero.state in ["bow_aim","bow_release"])
+		return
 	if phase in ["intro","near_fight","near_victory","far_fight","far_victory","done"]:
 		var enemy:Creature=guards[1] if phase in ["far_fight","far_victory","done"] else guards[0]
 		if not auto_mode:
@@ -267,13 +287,13 @@ func make_manual_hud()->void:
 		if layer is CanvasLayer:
 			for n:Node in layer.get_children():
 				if n is Label and (n as Label).text.begins_with("M  manual"):
-					(n as Label).text="WASD MOVE   SHIFT SPRINT   LMB / J SWORD   RMB HOLD/RELEASE BOW   SPACE JUMP   F1 DEMO   R RESTART"
+					(n as Label).text="WASD MOVE  SHIFT SPRINT / SWIM FAST  LMB TAP SWORD / DRAG CAMERA  RMB AIM / RELEASE  SPACE JUMP  F1 DEMO  R RESTART"
 	var layer:=CanvasLayer.new();add_child(layer)
 	manual_hint=Label.new();manual_hint.position=Vector2(26,111)
 	var style:=LabelSettings.new();style.font_size=15;style.font_color=Color("#f6f2d9");style.outline_size=5;style.outline_color=Color("#2b463f")
 	manual_hint.label_settings=style;manual_hint.text="PLAY MODE  /  Move toward the slime. Cross the river to find the fox.";layer.add_child(manual_hint)
 	fps_label=Label.new();fps_label.position=Vector2(1090,20);fps_label.label_settings=style;layer.add_child(fps_label)
-	crosshair=Label.new();crosshair.text="+";crosshair.label_settings=style;crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE;crosshair.visible=false;layer.add_child(crosshair)
+	crosshair=Label.new();crosshair.text="+";var aim_style:=LabelSettings.new();aim_style.font_size=32;aim_style.font_color=Color("#fff8df");aim_style.outline_size=5;aim_style.outline_color=Color("#18382e");crosshair.label_settings=aim_style;crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE;crosshair.visible=false;layer.add_child(crosshair)
 func _input(event:InputEvent)->void:
 	if not scene_ok or auto_mode:return
 	if event is InputEventKey:
@@ -283,16 +303,50 @@ func _input(event:InputEvent)->void:
 			held[event.physical_keycode]=event.pressed
 			if event.pressed and not event.echo:input_seen["move"]+=1;manual_started=true
 		if event.pressed and not event.echo:
-			if event.physical_keycode==KEY_J:
+			if event.physical_keycode==KEY_J and not right_held:
 				input_seen["keyboard_attack"]+=1;pending_attack=1.25;action_source="keyboard_attack";manual_started=true
 			if event.physical_keycode==KEY_SPACE:
 				input_seen["jump"]+=1;pending_jump=.60;manual_started=true
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
-		right_held=event.pressed
-		if event.pressed:aim_pressed=true;manual_started=true
-		else:aim_released=true
-	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not right_held:
-		input_seen["mouse_attack"]+=1;pending_attack=1.25;action_source="mouse_attack";manual_started=true
+	if event is InputEventMouseButton:
+		if event.button_index==MOUSE_BUTTON_RIGHT:
+			right_held=event.pressed
+			if event.pressed:
+				left_down=false;left_drag=false;pending_attack=0
+				aim_pressed=true;manual_started=true
+				if hero.can_aim() and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+			else:
+				aim_released=true
+				if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+		elif event.button_index==MOUSE_BUTTON_LEFT:
+			if event.pressed and not right_held:
+				left_down=true;left_drag=false;left_path=Vector2.ZERO
+				left_started_ms=Time.get_ticks_msec();drag_attack_baseline=int(input_seen["mouse_attack"])
+			elif not event.pressed and left_down:
+				if left_drag:
+					drag_count+=1
+					drag_false_attacks+=int(input_seen["mouse_attack"])-drag_attack_baseline
+					if input_smoke:print("OS_CAMERA_DRAG_DONE ",drag_count," yaw=",orbit_camera.yaw)
+					request_capture("camera-orbit")
+				elif not right_held and Time.get_ticks_msec()-left_started_ms<=500:
+					input_seen["mouse_attack"]+=1;pending_attack=1.25;action_source="mouse_attack";manual_started=true
+				left_down=false;left_drag=false
+				if not right_held and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseMotion:
+		if right_held and (hero.state=="bow_aim" or aim_pressed):
+			orbit_camera.orbit(event.relative,true)
+		elif left_down:
+			left_path+=event.relative
+			if not left_drag and left_path.length()>=8.0:
+				left_drag=true;pending_attack=0
+				orbit_camera.orbit(left_path);left_path=Vector2.ZERO
+				if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+			elif left_drag:orbit_camera.orbit(event.relative)
+func _notification(what:int)->void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		held.clear();left_down=false;left_drag=false;right_held=false
+		aim_pressed=false;aim_released=false;pending_attack=0;pending_jump=0
+		if is_instance_valid(hero):hero.cancel_bow()
+		if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 func _unhandled_input(event:InputEvent)->void:
 	if automated and not input_smoke:return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -303,7 +357,7 @@ func _unhandled_input(event:InputEvent)->void:
 		if event.physical_keycode==KEY_R:
 			get_tree().set_meta("river_demo_mode",false);get_tree().reload_current_scene()
 func cursor_target()->Vector3:
-	var screen:=get_viewport().get_mouse_position()
+	var screen:=get_viewport().get_visible_rect().size*.5
 	var origin:=camera.project_ray_origin(screen);var dir:=camera.project_ray_normal(screen)
 	var ray:=PhysicsRayQueryParameters3D.create(origin,origin+dir*100.0,7,[hero.get_rid()])
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
@@ -357,9 +411,12 @@ func finish_input_smoke()->void:
 	var abilities:=hero.abilities_report();var a:=archery.report()
 	checks["os_sprint"]=hero.sprint_ticks>=10 and hero.normal_ticks>=10 and float(abilities["sprint_speed_mps"])>float(abilities["normal_speed_mps"])*1.30 and sprint_release_ticks>=10
 	checks["os_right_mouse_bow"]=hero.aim_starts>=1 and hero.shots_requested==1 and a["fired"]==1 and a["flight_samples"]>0 and a["aim_visible_frames"]>5 and a["visible_weapon_conflicts"]==0
+	checks["camera_drag_not_attack"]=drag_count>=1 and drag_false_attacks==0 and orbit_camera.orbit_radians>.20
+	checks["camera_center_reticle"]=aim_center_frames>5
+	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
-	var r:Dictionary={"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
+	var r:Dictionary={"camera":orbit_camera.report(),"drag_count":drag_count,"drag_false_attacks":drag_false_attacks,"aim_center_frames":aim_center_frames,"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
 	print("OS_INPUT_RESULT ",JSON.stringify(r)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
 	if idx>=0 and idx+1<args.size():
@@ -445,6 +502,7 @@ func _physics_process(delta:float)->void:
 	else:
 		axis=Vector2(float(bool(held.get(KEY_D,false)))-float(bool(held.get(KEY_A,false))),float(bool(held.get(KEY_S,false)))-float(bool(held.get(KEY_W,false)))).limit_length(1.0)
 		if axis.length()<.01:axis=Input.get_vector("move_left","move_right","move_forward","move_back")
+		axis=orbit_camera.movement(axis)
 		hero.sprint_requested=bool(held.get(KEY_SHIFT,false)) or Input.is_physical_key_pressed(KEY_SHIFT)
 		pending_attack=maxf(0,pending_attack-delta);pending_jump=maxf(0,pending_jump-delta)
 		if not ability_test:
@@ -453,6 +511,7 @@ func _physics_process(delta:float)->void:
 				if hero.begin_bow(cursor_target()):
 					pending_attack=0;pending_jump=0
 					if input_smoke:print("OS_BOW_AIM_STARTED")
+				elif DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 			if right_held and hero.state=="bow_aim":hero.set_aim_target(cursor_target())
 			if aim_released:
 				aim_released=false;hero.release_bow()
@@ -479,9 +538,12 @@ func _physics_process(delta:float)->void:
 			if sprint_release_ticks>=10 and not sprint_release_logged:
 				sprint_release_logged=true;print("OS_SPRINT_RELEASED")
 		if hero.state=="bow_aim" and hero.aim_charge>=.45 and input_smoke and not bow_held_logged:
-			bow_held_logged=true;print("OS_BOW_HELD")
+			bow_held_logged=true;print("OS_BOW_HELD");request_capture("bow-nocked-aim")
 		if is_instance_valid(crosshair):
-			crosshair.visible=hero.state=="bow_aim";crosshair.position=get_viewport().get_mouse_position()-Vector2(4,10)
+			crosshair.visible=hero.state=="bow_aim"
+			crosshair.position=(get_viewport().get_visible_rect().size-crosshair.size)*.5
+			if crosshair.visible:aim_center_frames+=1
+		if right_held and hero.state!="bow_aim" and not aim_pressed and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		if axis.length()>.05 and prior_state in ["land","wade","swim"] and hero.state in ["land","wade","swim"]:
 			manual_move_ticks+=1
 			manual_move_m+=distance_xz(hero.position,prior_position)
@@ -508,7 +570,7 @@ func _physics_process(delta:float)->void:
 	if hero.exited_water and dry_exit_t<0.0:dry_exit_t=total_time
 	life.update(delta);whitewater.update(delta);update_sparks(delta);update_camera(delta);update_fx();archery.update(delta)
 	if input_smoke and archery.fired>0 and not has_meta("os_arrow_logged"):
-		set_meta("os_arrow_logged",true);print("OS_BOW_FIRED")
+		set_meta("os_arrow_logged",true);print("OS_BOW_FIRED");request_capture("bow-release")
 	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+(("TREAD WATER" if hero.swimming_mode=="tread" else "SWIM") if hero.state=="swim" else ("SPRINT" if hero.state=="land" and hero.locomotion_mode=="sprint" else hero.state.to_upper()))+"  •  "+hero.active_clip
 	battle_hud.text="HERO %d/%d     GUARDS %d/2    %s"%[hero.hp,hero.max_hp,defeat_order.size(),"VICTORY" if victory else ("DEFEATED" if not hero.alive() else phase.replace("_"," ").to_upper())]
 	if physics_ms.size()<30000:physics_ms.append(float(Time.get_ticks_usec()-tick_start)/1000.0)
