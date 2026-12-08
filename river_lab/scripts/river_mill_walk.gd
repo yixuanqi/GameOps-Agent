@@ -129,6 +129,7 @@ func make_mill()->void:
 func _ready()->void:
 	super._ready()
 	if not scene_ok:return
+	add_child(preload("res://scripts/river_pause.gd").new())
 	make_bridge();make_mill()
 	make_landings()
 	make_pond()
@@ -191,7 +192,7 @@ func _unhandled_input(event:InputEvent)->void:
 				return
 			open_mill_gate()
 			return
-		if event.physical_keycode==KEY_F1:
+		if event.physical_keycode in [KEY_F1, KEY_R]:
 			return
 	super._unhandled_input(event)
 
@@ -223,7 +224,7 @@ func _physics_process(delta:float)->void:
 
 	if "--mill-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 5 == 0:
 		print("MILL_TRACE ", hero.position.x, " ", hero.position.z, " ", hero.state, " ", mill_running, " ", channel_repaired, " ", orbit_camera.view_yaw)
-	manual_hint.text="Riverbend  /  WASD move  /  R restart"
+	manual_hint.text="WASD move   /   Left drag to look   /   Esc pause"
 	action_hint.text=""
 	if Vector2(hero.position.x,hero.position.z).distance_to(CHANNEL)<1.55:
 		action_hint.text = "Water fills the pond." if channel_repaired else "E  /  Clear the old channel"

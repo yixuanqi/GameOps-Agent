@@ -100,7 +100,7 @@ with game.log.open("w") as stream:
         cart()
         assert lines().count("PEAR_CHOICE AT_NEST")==1
         print("PEAR_NEST_RETURN PASS",flush=True)
-        game.key("key","r")
+        game.restart()
         for _ in range(400):
             time.sleep(.1)
             if game.trace() and not game.trace()[3] and fruit()=="AT_TREE":break

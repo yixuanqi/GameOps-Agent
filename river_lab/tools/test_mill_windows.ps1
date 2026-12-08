@@ -63,6 +63,12 @@ function Press([byte]$vk,[byte]$scan,[int]$ms) {
   Start-Sleep -Milliseconds $ms
   [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]$vk,[IntPtr](-1073741823 + ([int]$scan -shl 16))) | Out-Null
 }
+function Restart-FromPanel {
+  Press 27 1 80
+  Start-Sleep -Milliseconds 400
+  Press 9 15 80
+  Press 13 28 80
+}
 try {
   $spawn='MILL_WALK_READY manual=true spawn=\(-9\.1, [0-9.]+, 5\.3\)'
   Wait-Log $spawn 1
@@ -72,7 +78,15 @@ try {
   if ($gameWindow -eq [IntPtr]::Zero) { $gameWindow = $run.MainWindowHandle }
   if ($gameWindow -eq [IntPtr]::Zero) { throw 'No native game window' }
   [RiverInput]::SetForegroundWindow($gameWindow) | Out-Null
-  Press 82 19 500
+  Press 82 19 80
+  Press 82 19 1100
+  if ([regex]::Matches((Read-Log),$spawn).Count -ne 1) { throw 'R restarted the game' }
+  Press 27 1 80
+  Wait-Log 'PAUSE_OPEN' 1
+  Start-Sleep -Milliseconds 1050
+  Press 13 28 80
+  Wait-Log 'PAUSE_CONTINUE' 1
+  Restart-FromPanel
   Wait-Log $spawn 2
   Wait-Log 'MILL_WINDOW_SETTLED' 2
   [RiverInput]::keybd_event(87,17,0,[UIntPtr]::Zero)
@@ -96,8 +110,15 @@ try {
   } finally {
     [RiverInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
   }
-  Press 82 19 500
+  Restart-FromPanel
   Wait-Log $spawn 3
+  Wait-Log 'MILL_WINDOW_SETTLED' 3
+  Press 27 1 80
+  Wait-Log 'PAUSE_OPEN' 4
+  Press 9 15 80
+  Press 9 15 80
+  Press 13 28 80
+  if (!$run.WaitForExit(20000) -or $run.ExitCode -ne 0) { throw 'Quit game did not exit cleanly' }
   Write-Output 'WINDOWS_FRESH_LAUNCH_RESET_MOVE_RESET PASS'
   Write-Output 'WINDOWS_NATIVE_MOUSE_ORBIT PASS'
 } finally {

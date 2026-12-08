@@ -1,4 +1,5 @@
 """Drive the bowl story via the game window and inspect the scene after each visit."""
+import json
 import os
 import subprocess
 import sys
@@ -118,7 +119,40 @@ with game.log.open("w") as output:
                 game.key("key","m")
                 game.key("key","minus")
                 time.sleep(.5)
-                game.key("key","r")
+                game.walk(1,9)
+                game.key("key","e")
+                wait(lambda: game.trace()[3:5]==(True,True))
+                game.walk(0,-8.35)
+                game.walk(1,16.4)
+                game.key("key","e")
+                wait(lambda: "PEAR_CHOICE CARRIED" in log())
+                recorder=subprocess.Popen(["ffmpeg","-nostdin","-y","-loglevel","error","-f","x11grab","-video_size","800x450","-framerate","15","-i",os.environ["DISPLAY"],"-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p",str(game.out/"pause-and-restart.mp4")])
+                try:
+                    time.sleep(.5)
+                    ready_count=log().count("MILL_WALK_READY")
+                    game.key("key","r","keydown","r")
+                    time.sleep(1.2)
+                    game.key("keyup","r")
+                    assert log().count("MILL_WALK_READY")==ready_count and "PAUSE_OPEN" not in log()
+                    game.key("mousedown","1","key","Escape","mouseup","1")
+                    wait(lambda: "PAUSE_OPEN" in log())
+                    game.key("keydown","w")
+                    time.sleep(1.25)
+                    game.key("keyup","w","key","Escape")
+                    wait(lambda: "PAUSE_CONTINUE" in log())
+                    def sample(action):
+                        return json.loads(next(row.split(" ",1)[1] for row in reversed(log().splitlines()) if row.startswith("PAUSE_"+action+" ")))
+                    frozen=sample("OPEN")
+                    assert frozen==sample("CONTINUE"), (frozen,sample("CONTINUE"))
+                    assert frozen[9:12]==[True,True,1] and frozen[-2:]==[False,-9], frozen
+                    time.sleep(.5)
+                    assert game.trace()[3:5]==(True,True)
+                    game.restart()
+                    wait(lambda: "MORNING_READY music=false volume=-9" in log())
+                    time.sleep(1)
+                finally:
+                    recorder.send_signal(2)
+                    recorder.wait(timeout=15)
                 wait(lambda: state()[:3]==["EMPTY","0","false"] and game.trace()[3:5]==(False,False))
                 wait(lambda: "MORNING_READY music=false volume=-9" in log())
                 wait(lambda: "MORNING_EVENT opening" in log().rsplit("MORNING_READY",1)[-1])

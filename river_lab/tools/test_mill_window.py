@@ -11,6 +11,12 @@ log = out / "mill.log"
 def key(*args):
     subprocess.run(["xdotool", *args], check=True)
 
+def restart():
+    key("key","Escape")
+    time.sleep(.25)
+    key("key","Tab")
+    key("key","Return")
+
 def state_frame(name):
     previous = log.read_text().count("MILL_REVIEW_FRAME_READY")
     key("key","F9")
@@ -92,7 +98,7 @@ if __name__ == "__main__":
             key("key","e")
             time.sleep(.5)
             assert trace()[3:5] == (True, True)
-            key("key","r")
+            restart()
             for _ in range(200):
                 time.sleep(.1)
                 if trace()[3:5] == (False, False):
