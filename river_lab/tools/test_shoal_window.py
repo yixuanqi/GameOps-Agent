@@ -22,18 +22,24 @@ def expect(condition, message, timeout=7):
     raise AssertionError((message, rows()[-3:]))
 
 def frame(name):
-    game.capture(game.out / ("shoal-" + route + "-" + name + ".png"))
+    subprocess.run(["import","-window","root",str(game.out / ("shoal-" + route + "-" + name + ".png"))],check=True)
 
 def turn(target):
     import math
-    for _ in range(8):
+    for _ in range(14):
         yaw = float([l for l in game.log.read_text().splitlines() if l.startswith("MILL_TRACE ")][-1].split()[-1])
         diff = (target-yaw+math.pi)%(2*math.pi)-math.pi
-        if abs(diff)<.035:
+        if abs(diff)<.008:
             return
         game.key("mousemove","400","225")
         game.key("mousedown","1")
-        game.key("mousemove_relative","--",str(round(-diff/.005)),"0")
+        # Godot viewport is stretched to 800x450; observed device yaw is .008 per pixel.
+        pixels=round(-diff/.008)
+        if abs(pixels)<12:
+            game.key("mousemove_relative","--","22","0")
+            time.sleep(.16)
+            pixels-=22
+        game.key("mousemove_relative","--",str(pixels),"0")
         time.sleep(.3)
         game.key("mouseup","1")
         time.sleep(.65)
@@ -67,6 +73,7 @@ with game.log.open("w") as output:
     proc=subprocess.Popen([os.environ["GODOT_BIN"],"--path",str(game.root),"--resolution","800x450","--position","0,0","--","--mill-trace"],stdout=output,stderr=subprocess.STDOUT)
     try:
         expect(lambda: rows() and game.trace(),"normal spawn",80)
+        game.capture(game.out / ("shoal-" + route + "-spawn.png"))
         assert abs(game.trace()[0]+9.1)<.3 and abs(game.trace()[1]-5.3)<.3
         opened=route=="white-stones"
         if opened:
