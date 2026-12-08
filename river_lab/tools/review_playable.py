@@ -34,19 +34,34 @@ def main(root):
         gate(stem+'/fish_response',life['flee_events']>0 and life['regroup_events']>0 and life['max_avoidance_m']>.12 and life['reed_clusters']>=6)
         gate(stem+'/bank_whitewater',r['shore_whitewater']['pass'] and r['shore_whitewater']['banks']==2 and r['shore_whitewater']['segments']==188 and r['shore_whitewater']['dry_samples']==0)
         gate(stem+'/upright_water_idle',r['abilities']['tread_stable_samples']>=12 and r['abilities']['tread_max_pitch_rad']<.28 and r['abilities']['tread_head_clearance_m']>.10 and r['abilities']['tread_bad_frames']==0 and r['abilities']['tread_resume_count']>=1)
+        gate(stem+'/sprint_swim',r['checks']['water_sprint'] and r['abilities']['swim_sprint_speed_mps']>r['abilities']['swim_normal_speed_mps']*1.35)
+        gate(stem+'/cute_original_rigs',r['checks']['cute_source_derivative'] and enemies[1]['cute_rig_bones']==2)
+        gate(stem+'/death_cloud',r['checks']['death_smoke_cleanup'] and all(e['death_cleanup_ok'] and e['death_visual_hidden'] and e['death_smoke']['starts']==1 and e['death_smoke']['max_puffs']>=6 and e['death_smoke']['remaining_puffs']==0 for e in enemies))
         gate(stem+'/physics_samples',r['timing']['physics_cpu']['samples']>300 and r['timing']['physics_cpu']['p95_ms']>0)
         details[stem]={'hp':hp,'enemy_hits':enemy_hits,'event_count':len(events),'max_blade_gap_m':max(e['blade_gap_m'] for e in events),'life':life,'duration_s':r['time_s']}
     control=load(root/'os-input.json')
     gate('input/real_os_events',all(control['checks'].values()) and control['mode']=='manual' and control['checks']['os_sprint'] and control['checks']['os_right_mouse_bow'])
     ability=load(root/'abilities.json')
     gate('ability/actual_projectile_damage',all(ability['checks'].values()) and ability['archery']['fired']==2 and ability['archery']['hits']==1 and ability['archery']['blocked_shots']>=1)
+    gate('ability/nock_rest',ability['archery']['nock_samples']>10 and ability['archery']['max_nock_error_m']<.01 and ability['archery']['max_rest_error_m']<.02)
+    gate('input/aim_orbit_facing',control['checks']['aim_orbit_facing'] and control['abilities']['view_facing_bad']==0 and control['abilities']['view_arrow_backwards']==0 and control['abilities']['view_aim_yaw_bins']>=7)
+    gate('input/drag_reticle',control['checks']['camera_drag_not_attack'] and control['checks']['camera_center_reticle'] and control['events']['mouse_attack']==1)
+    gate('camera/real_shape_and_fade', 'CAMERA_V09 PASS' in (root/'camera-v09.log').read_text())
+    gate('camera/authored_forest', 'CAMERA_MAP_V092 PASS' in (root/'camera-map-v092.log').read_text())
+    gate('camera/medium_aim_framing',control['checks']['aim_composition'] and control['camera']['composition_bad']==0)
+    gate('input/aim_walk_os',control['checks']['aim_walk_os'] and all(v>=18 for v in control['aim_walk_input_ticks'].values()))
+    gate('gait/legacy_red','AIM_GAIT_V093 FAIL' in (root/'aim-gait-red.log').read_text())
+    gate('gait/actual_foot_lock','AIM_GAIT_V093 PASS' in (root/'aim-gait-green.log').read_text())
+    gate('gait/rendered_steps',len(list((root/'aim-gait-captures').glob('*.png')))==8 and (root/'aim-gait.mp4').stat().st_size>100000)
+    gate('camera/real_forest_capture',all((root/'camera-map-captures'/(n+'.png')).is_file() for n in ['01-real-tree-occluded','02-real-tree-orbit']))
+    gate('render/manual_captures', all((root/'os-captures'/(n+'.png')).is_file() for n in ['camera-orbit','bow-nocked-aim','bow-release']))
     details['ability']=ability['archery']
     movie=load(root/'battle-movie-info.json')
     stream=next(x for x in movie['streams'] if x['codec_type']=='video')
     gate('render/native_60fps',Fraction(stream['avg_frame_rate'])==60 and int(stream.get('nb_frames',0))>=int(load(root/'battle-render.json')['time_s']*58))
     from PIL import Image
     captures=sorted((root/'battle-captures').glob('*.png'))
-    required=['01-near-encounter','02-near-enemy-hit','03-near-hero-hit','04-near-defeated','05-run-to-river','06-jump','07-entry-splash','08-swim','08a-water-idle','09-shore-transition','10-wade','11-far-bank','12-far-enemy-hit','13-far-hero-hit','14-far-defeated','15-fish-school','16-flowing-rapids']
+    required=['01-near-encounter','02-near-enemy-hit','03-near-hero-hit','03a-near-smoke','04-near-defeated','05-run-to-river','06-jump','07-entry-splash','08-swim','08a-water-idle','09-shore-transition','10-wade','11-far-bank','12-far-enemy-hit','13-far-hero-hit','13a-far-smoke','14-far-defeated','15-fish-school','16-flowing-rapids']
     gate('render/phase_captures',[p.stem for p in captures]==required)
     hashes=set();image_stats=[]
     for p in captures:
@@ -55,7 +70,7 @@ def main(root):
         luma=sorted((.2126*r+.7152*g+.0722*b)/255 for r,g,b in rgb)
         sats=[(max(pix)-min(pix))/max(pix) for pix in rgb if max(pix)>24]
         image_stats.append({'file':p.name,'size':[w,h],'p05':luma[int(len(luma)*.05)],'p95':luma[int(len(luma)*.95)],'white_clip_fraction':sum(min(pix)>=250 for pix in rgb)/len(rgb),'median_saturation':statistics.median(sats) if sats else 0})
-    gate('render/distinct',len(hashes)==17 and all(s['p95']-s['p05']>.06 and s['size'][0]>=640 and s['size'][1]>=360 for s in image_stats))
+    gate('render/distinct',len(hashes)==19 and all(s['p95']-s['p05']>.06 and s['size'][0]>=640 and s['size'][1]>=360 for s in image_stats))
     gate('render/movie',(root/'river-battle.mp4').is_file() and (root/'river-battle.mp4').stat().st_size>100000)
     result={'machine_pass':all(gates.values()),'gates':gates,'details':details,'image_metrics':image_stats,'visual_review':'PENDING REVIEW','exact_intersection':'NOT RUN','target_gpu':'NOT RUN'}
     (root/'battle-quality-review.json').write_text(json.dumps(result,indent=2),encoding='utf8')

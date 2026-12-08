@@ -7,6 +7,20 @@ const Whitewater=preload("res://scripts/shore_whitewater.gd")
 const Life=preload("res://scripts/river_life_v06.gd")
 const Melee=preload("res://scripts/melee_rules.gd")
 const CONTACT_LIMIT:float=.22
+const CameraRig=preload("res://scripts/third_person_camera_rig.gd")
+var orbit_camera:CameraRig
+var left_down:bool=false
+var left_drag:bool=false
+var left_path:Vector2=Vector2.ZERO
+var left_started_ms:int=0
+var drag_count:int=0
+var drag_attack_baseline:int=0
+var drag_false_attacks:int=0
+var aim_center_frames:int=0
+var aim_view_fallbacks:int=0
+var aim_motion_pixels:float=0
+var aim_sweep_captures:Dictionary={}
+var aim_walk_input_ticks:Dictionary={"w":0,"s":0,"a":0,"d":0}
 var hero:Fighter
 var guards:Array[Creature]=[]
 var whitewater:Whitewater
@@ -79,22 +93,34 @@ func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->
 		var center:=encounter_point(i)
 		if Vector2(x,z).distance_to(center)<4.2+height*.40:
 			rejected+=1;return
+	var before:=get_child_count()
 	super.place(role,x,z,height,angle,variation)
+	if role.begins_with("tree") and get_child_count()==before+2:
+		var tree:=get_child(before) as Node3D
+		var collider:=get_child(before+1) as StaticBody3D
+		if tree!=null and collider!=null:orbit_camera.register_tree_body(collider,tree)
 func land_color(x:float,z:float)->Color:
 	var col:=super.land_color(x,z)
 	for i in range(2):
 		var d:=Vector2(x,z).distance_to(encounter_point(i))
 		if d<3.0:col=col.lerp(Color("#b4b27d"),(1.0-d/3.0)*.33)
 	return col
+func recolor(n:Node3D,role:String,box:AABB,variation:int)->void:
+	super.recolor(n,role,box,variation)
+	if orbit_camera!=null:orbit_camera.register_prop(n,role)
 func _ready()->void:
+	orbit_camera=CameraRig.new();orbit_camera.name="ThirdPersonCameraRig";add_child(orbit_camera)
 	super._ready()
 	if not visual_ready:return
 	var args:=OS.get_cmdline_user_args()
+	var capture_index:=args.find("--manual-captures")
+	if capture_index>=0 and capture_index+1<args.size() and DisplayServer.get_name()!="headless":capture_path=args[capture_index+1]
 	input_smoke="--input-smoke" in args
 	ability_test="--ability-test" in args
 	auto_mode=automated or "--demo" in args or bool(get_tree().get_meta("river_demo_mode",false))
 	if input_smoke or ability_test:auto_mode=false
 	hero=player as Fighter
+	orbit_camera.configure(camera,hero)
 	if hero==null or not hero.configure("hero",100,34,Color.WHITE) or not hero.tune_combat():
 		push_error("Battle hero setup failed");get_tree().quit(2);return
 	for i in range(2):
@@ -234,6 +260,9 @@ func hit_attempt(a,b)->void:
 func update_camera(delta:float)->void:
 	if not scene_ok:
 		super.update_camera(delta);return
+	if not auto_mode:
+		orbit_camera.update(delta,hero.state in ["bow_aim","bow_release"] or aim_pressed,hero.state=="bow_release" or (hit_pause>0.0 and hero.state=="bow_aim"))
+		return
 	if phase in ["intro","near_fight","near_victory","far_fight","far_victory","done"]:
 		var enemy:Creature=guards[1] if phase in ["far_fight","far_victory","done"] else guards[0]
 		if not auto_mode:
@@ -267,13 +296,13 @@ func make_manual_hud()->void:
 		if layer is CanvasLayer:
 			for n:Node in layer.get_children():
 				if n is Label and (n as Label).text.begins_with("M  manual"):
-					(n as Label).text="WASD MOVE   SHIFT SPRINT   LMB / J SWORD   RMB HOLD/RELEASE BOW   SPACE JUMP   F1 DEMO   R RESTART"
+					(n as Label).text="WASD MOVE  SHIFT SPRINT / SWIM FAST  LMB TAP SWORD / DRAG CAMERA  RMB AIM / RELEASE  SPACE JUMP  F1 DEMO  R RESTART"
 	var layer:=CanvasLayer.new();add_child(layer)
 	manual_hint=Label.new();manual_hint.position=Vector2(26,111)
 	var style:=LabelSettings.new();style.font_size=15;style.font_color=Color("#f6f2d9");style.outline_size=5;style.outline_color=Color("#2b463f")
 	manual_hint.label_settings=style;manual_hint.text="PLAY MODE  /  Move toward the slime. Cross the river to find the fox.";layer.add_child(manual_hint)
 	fps_label=Label.new();fps_label.position=Vector2(1090,20);fps_label.label_settings=style;layer.add_child(fps_label)
-	crosshair=Label.new();crosshair.text="+";crosshair.label_settings=style;crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE;crosshair.visible=false;layer.add_child(crosshair)
+	crosshair=Label.new();crosshair.text="+";var aim_style:=LabelSettings.new();aim_style.font_size=32;aim_style.font_color=Color("#fff8df");aim_style.outline_size=5;aim_style.outline_color=Color("#18382e");crosshair.label_settings=aim_style;crosshair.mouse_filter=Control.MOUSE_FILTER_IGNORE;crosshair.visible=false;layer.add_child(crosshair)
 func _input(event:InputEvent)->void:
 	if not scene_ok or auto_mode:return
 	if event is InputEventKey:
@@ -283,16 +312,51 @@ func _input(event:InputEvent)->void:
 			held[event.physical_keycode]=event.pressed
 			if event.pressed and not event.echo:input_seen["move"]+=1;manual_started=true
 		if event.pressed and not event.echo:
-			if event.physical_keycode==KEY_J:
+			if event.physical_keycode==KEY_J and not right_held:
 				input_seen["keyboard_attack"]+=1;pending_attack=1.25;action_source="keyboard_attack";manual_started=true
 			if event.physical_keycode==KEY_SPACE:
 				input_seen["jump"]+=1;pending_jump=.60;manual_started=true
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT:
-		right_held=event.pressed
-		if event.pressed:aim_pressed=true;manual_started=true
-		else:aim_released=true
-	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not right_held:
-		input_seen["mouse_attack"]+=1;pending_attack=1.25;action_source="mouse_attack";manual_started=true
+	if event is InputEventMouseButton:
+		if event.button_index==MOUSE_BUTTON_RIGHT:
+			right_held=event.pressed
+			if event.pressed:
+				left_down=false;left_drag=false;pending_attack=0
+				aim_pressed=true;manual_started=true
+				if hero.can_aim() and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+			else:
+				aim_released=true
+				if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+		elif event.button_index==MOUSE_BUTTON_LEFT:
+			if event.pressed and not right_held:
+				left_down=true;left_drag=false;left_path=Vector2.ZERO
+				left_started_ms=Time.get_ticks_msec();drag_attack_baseline=int(input_seen["mouse_attack"])
+			elif not event.pressed and left_down:
+				if left_drag:
+					drag_count+=1
+					drag_false_attacks+=int(input_seen["mouse_attack"])-drag_attack_baseline
+					if input_smoke:print("OS_CAMERA_DRAG_DONE ",drag_count," yaw=",orbit_camera.yaw)
+					request_capture("camera-orbit")
+				elif not right_held and Time.get_ticks_msec()-left_started_ms<=500:
+					input_seen["mouse_attack"]+=1;pending_attack=1.25;action_source="mouse_attack";manual_started=true
+				left_down=false;left_drag=false
+				if not right_held and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseMotion:
+		if right_held and (hero.state=="bow_aim" or aim_pressed):
+			orbit_camera.orbit(event.relative,true)
+			aim_motion_pixels+=event.relative.length()
+		elif left_down:
+			left_path+=event.relative
+			if not left_drag and left_path.length()>=8.0:
+				left_drag=true;pending_attack=0
+				orbit_camera.orbit(left_path);left_path=Vector2.ZERO
+				if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+			elif left_drag:orbit_camera.orbit(event.relative)
+func _notification(what:int)->void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		held.clear();left_down=false;left_drag=false;right_held=false
+		aim_pressed=false;aim_released=false;pending_attack=0;pending_jump=0
+		if is_instance_valid(hero):hero.cancel_bow()
+		if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 func _unhandled_input(event:InputEvent)->void:
 	if automated and not input_smoke:return
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -302,15 +366,25 @@ func _unhandled_input(event:InputEvent)->void:
 			get_tree().set_meta("river_demo_mode",not auto_mode);get_tree().reload_current_scene()
 		if event.physical_keycode==KEY_R:
 			get_tree().set_meta("river_demo_mode",false);get_tree().reload_current_scene()
+func camera_aim_forward()->Vector3:
+	var f:=-camera.global_basis.z
+	f.y=0
+	return f.normalized() if f.length()>.001 else Vector3(-sin(orbit_camera.view_yaw),0,-cos(orbit_camera.view_yaw))
 func cursor_target()->Vector3:
-	var screen:=get_viewport().get_mouse_position()
+	var screen:=get_viewport().get_visible_rect().size*.5
 	var origin:=camera.project_ray_origin(screen);var dir:=camera.project_ray_normal(screen)
+	var forward:=camera_aim_forward()
 	var ray:=PhysicsRayQueryParameters3D.create(origin,origin+dir*100.0,7,[hero.get_rid()])
 	var hit:=get_world_3d().direct_space_state.intersect_ray(ray)
-	if not hit.is_empty():return hit["position"]
-	var plane_y:float=Water.surface(hero.position.x,hero.position.z)+.45
-	var t:float=(plane_y-origin.y)/dir.y if absf(dir.y)>.001 else 12.0
-	return origin+dir*clampf(t,1.0,70.0)
+	# A camera ray can hit ground or a trunk BETWEEN the camera and actor. That
+	# point is not a legal forward aim point. Keep the ray's direction, not the
+	# behind-actor intersection. Physical projectile collisions still apply.
+	var candidate:Vector3=hit["position"] if not hit.is_empty() else origin+dir*60.0
+	if (candidate-hero.global_position).dot(forward)>=1.25:return candidate
+	aim_view_fallbacks+=1
+	var along:float=maxf(.05,dir.dot(forward))
+	var t:float=(1.65-(origin-hero.global_position).dot(forward))/along
+	return origin+dir*maxf(t,0.0)
 func arrow_contact(collider:Object,amount:int,point:Vector3,id:int)->bool:
 	for enemy:Creature in guards:
 		if collider!=enemy or not enemy.alive():continue
@@ -342,7 +416,7 @@ func run_ability_test(delta:float)->void:
 	if total_time>16:finish_ability_test()
 func finish_ability_test()->void:
 	var a:=archery.report();var abilities:=hero.abilities_report()
-	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20}
+	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20,"nocked_geometry":a["nock_samples"]>10 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02,"release_direction":a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>10}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
 	var report:Dictionary={"checks":checks,"stage":ability_stage,"archery":a,"abilities":abilities,"damage":arrow_damage_events}
@@ -357,9 +431,18 @@ func finish_input_smoke()->void:
 	var abilities:=hero.abilities_report();var a:=archery.report()
 	checks["os_sprint"]=hero.sprint_ticks>=10 and hero.normal_ticks>=10 and float(abilities["sprint_speed_mps"])>float(abilities["normal_speed_mps"])*1.30 and sprint_release_ticks>=10
 	checks["os_right_mouse_bow"]=hero.aim_starts>=1 and hero.shots_requested==1 and a["fired"]==1 and a["flight_samples"]>0 and a["aim_visible_frames"]>5 and a["visible_weapon_conflicts"]==0
+	checks["camera_drag_not_attack"]=drag_count>=1 and drag_false_attacks==0 and orbit_camera.orbit_radians>.20
+	checks["camera_center_reticle"]=aim_center_frames>5
+	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
+	checks["release_direction"]=a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>5
+	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
+	checks["aim_walk_os"]=hero.aim_gait.movement_frames>=72 and hero.aim_gait.steps[0]>=1 and hero.aim_gait.steps[1]>=1
+	for key:String in aim_walk_input_ticks:checks["aim_walk_os"]=bool(checks["aim_walk_os"]) and int(aim_walk_input_ticks[key])>=18
+	checks["aim_composition"]=orbit_camera.composition_samples>=30 and orbit_camera.composition_bad==0 and orbit_camera.min_aim_distance>3.2
+	checks["aim_orbit_facing"]=hero.view_facing_samples>=60 and hero.view_facing_bad==0 and hero.view_arrow_backwards==0 and hero.view_target_min_m>1.0 and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
-	var r:Dictionary={"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
+	var r:Dictionary={"aim_walk_input_ticks":aim_walk_input_ticks,"aim_motion_pixels":aim_motion_pixels,"aim_view_fallbacks":aim_view_fallbacks,"aim_sweep_capture_bins":aim_sweep_captures.size(),"camera":orbit_camera.report(),"drag_count":drag_count,"drag_false_attacks":drag_false_attacks,"aim_center_frames":aim_center_frames,"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
 	print("OS_INPUT_RESULT ",JSON.stringify(r)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
 	if idx>=0 and idx+1<args.size():
@@ -399,6 +482,7 @@ func _physics_process(delta:float)->void:
 					var choice:=auto_fight(guards[0]);axis=choice["axis"];attack=choice["attack"]
 				else:change_phase("near_victory")
 			"near_victory":
+				if guards[0].state_time>.27 and guards[0].state_time<.53:request_capture("03a-near-smoke")
 				if guards[0].death_finished and phase_time>.35:request_capture("04-near-defeated")
 				if guards[0].death_finished and phase_time>1.05 and hero.state=="land":change_phase("run")
 			"run":
@@ -417,9 +501,11 @@ func _physics_process(delta:float)->void:
 				if phase_time>.90 and phase_time<1.60:
 					axis=Vector2.ZERO
 					if phase_time>1.42:request_capture("08a-water-idle")
+				hero.sprint_requested=phase_time>2.05 and phase_time<2.60
 				if phase_time>2.10:request_capture("08-swim")
 				if phase_time>3.80:change_phase("exit")
 			"exit":
+				hero.sprint_requested=false
 				axis=Vector2(travel_sign,0)
 				if hero.state=="shore_exit" and hero.state_time>.065:request_capture("09-shore-transition")
 				if hero.state=="wade" and hero.state_time>.14:request_capture("10-wade")
@@ -430,6 +516,7 @@ func _physics_process(delta:float)->void:
 					var choice:=auto_fight(guards[1]);axis=choice["axis"];attack=choice["attack"]
 				else:change_phase("far_victory")
 			"far_victory":
+				if guards[1].state_time>.27 and guards[1].state_time<.53:request_capture("13a-far-smoke")
 				if guards[1].death_finished and phase_time>.35:request_capture("14-far-defeated")
 				if guards[1].death_finished and phase_time>1.05:change_phase("river_fish");victory=true
 			"river_fish":
@@ -443,17 +530,22 @@ func _physics_process(delta:float)->void:
 					if automated:finish_battle()
 					# In the interactive version, hold the victory scene until R is pressed.
 	else:
+		# Update the actual rendered aim camera before projecting a target or solving a pose.
+		update_camera(delta)
 		axis=Vector2(float(bool(held.get(KEY_D,false)))-float(bool(held.get(KEY_A,false))),float(bool(held.get(KEY_S,false)))-float(bool(held.get(KEY_W,false)))).limit_length(1.0)
 		if axis.length()<.01:axis=Input.get_vector("move_left","move_right","move_forward","move_back")
+		axis=orbit_camera.movement(axis)
 		hero.sprint_requested=bool(held.get(KEY_SHIFT,false)) or Input.is_physical_key_pressed(KEY_SHIFT)
 		pending_attack=maxf(0,pending_attack-delta);pending_jump=maxf(0,pending_jump-delta)
 		if not ability_test:
 			if aim_pressed:
 				aim_pressed=false
 				if hero.begin_bow(cursor_target()):
+					hero.set_view_aim(cursor_target(),camera_aim_forward())
 					pending_attack=0;pending_jump=0
 					if input_smoke:print("OS_BOW_AIM_STARTED")
-			if right_held and hero.state=="bow_aim":hero.set_aim_target(cursor_target())
+				elif DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+			if (right_held or aim_released) and hero.state=="bow_aim":hero.set_view_aim(cursor_target(),camera_aim_forward())
 			if aim_released:
 				aim_released=false;hero.release_bow()
 		attack=pending_attack>0 and hero.state=="land" and not right_held
@@ -479,9 +571,27 @@ func _physics_process(delta:float)->void:
 			if sprint_release_ticks>=10 and not sprint_release_logged:
 				sprint_release_logged=true;print("OS_SPRINT_RELEASED")
 		if hero.state=="bow_aim" and hero.aim_charge>=.45 and input_smoke and not bow_held_logged:
-			bow_held_logged=true;print("OS_BOW_HELD")
+			bow_held_logged=true;print("OS_BOW_HELD");request_capture("bow-nocked-aim")
+		if input_smoke and hero.state=="bow_aim" and hero.aim_gait.active and distance_xz(hero.position,prior_position)>.004:
+			for key:int in [KEY_W,KEY_S,KEY_A,KEY_D]:
+				if not bool(held.get(key,false)):continue
+				var name:=OS.get_keycode_string(key).to_lower()
+				aim_walk_input_ticks[name]=int(aim_walk_input_ticks.get(name,0))+1
+				if int(aim_walk_input_ticks[name])==18:
+					print("OS_AIM_WALK_",name.to_upper());request_capture("bow-walk-"+name)
 		if is_instance_valid(crosshair):
-			crosshair.visible=hero.state=="bow_aim";crosshair.position=get_viewport().get_mouse_position()-Vector2(4,10)
+			crosshair.visible=hero.state=="bow_aim"
+			crosshair.position=(get_viewport().get_visible_rect().size-crosshair.size)*.5
+			if crosshair.visible:
+				aim_center_frames+=1
+				if input_smoke and aim_motion_pixels>150.0:
+					var bin:=int(fposmod(orbit_camera.view_yaw,TAU)/TAU*8.0)
+					if not aim_sweep_captures.has(bin):
+						aim_sweep_captures[bin]=true
+						request_capture("bow-orbit-"+str(bin))
+				if input_smoke and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0 and not has_meta("os_aim_sweep_logged"):
+					set_meta("os_aim_sweep_logged",true);print("OS_AIM_SWEEP_DONE ",hero.view_aim_yaw_bins.size())
+		if right_held and hero.state!="bow_aim" and not aim_pressed and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		if axis.length()>.05 and prior_state in ["land","wade","swim"] and hero.state in ["land","wade","swim"]:
 			manual_move_ticks+=1
 			manual_move_m+=distance_xz(hero.position,prior_position)
@@ -506,10 +616,14 @@ func _physics_process(delta:float)->void:
 		hit_attempt(hero,e)
 	if hero.entered_water and water_entry_t<0.0:water_entry_t=total_time
 	if hero.exited_water and dry_exit_t<0.0:dry_exit_t=total_time
-	life.update(delta);whitewater.update(delta);update_sparks(delta);update_camera(delta);update_fx();archery.update(delta)
+	life.update(delta);whitewater.update(delta);update_sparks(delta)
+	if auto_mode:update_camera(delta)
+	update_fx();archery.update(delta)
+	if hero.state=="swim" and hero.swimming_mode=="sprint_stroke":
+		wake_a.scale*=Vector3(1.25,1.0,1.65);wake_b.scale*=Vector3(1.25,1.0,1.65)
 	if input_smoke and archery.fired>0 and not has_meta("os_arrow_logged"):
-		set_meta("os_arrow_logged",true);print("OS_BOW_FIRED")
-	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+(("TREAD WATER" if hero.swimming_mode=="tread" else "SWIM") if hero.state=="swim" else ("SPRINT" if hero.state=="land" and hero.locomotion_mode=="sprint" else hero.state.to_upper()))+"  •  "+hero.active_clip
+		set_meta("os_arrow_logged",true);print("OS_BOW_FIRED");request_capture("bow-release")
+	status_label.text=("AUTO  /  " if auto_mode else "MANUAL  /  ")+(("TREAD WATER" if hero.swimming_mode=="tread" else ("SWIM SPRINT" if hero.swimming_mode=="sprint_stroke" else "SWIM")) if hero.state=="swim" else ("SPRINT" if hero.state=="land" and hero.locomotion_mode=="sprint" else hero.state.to_upper()))+"  •  "+hero.active_clip
 	battle_hud.text="HERO %d/%d     GUARDS %d/2    %s"%[hero.hp,hero.max_hp,defeat_order.size(),"VICTORY" if victory else ("DEFEATED" if not hero.alive() else phase.replace("_"," ").to_upper())]
 	if physics_ms.size()<30000:physics_ms.append(float(Time.get_ticks_usec()-tick_start)/1000.0)
 	if input_smoke and total_time>65.0:finish_input_smoke();return
@@ -555,7 +669,10 @@ func write_battle_report(completed:bool)->void:
 		"aquatic_life":bool(life_result["pass"]),
 		"shore_whitewater":bool(whitewater.report()["pass"]),
 		"water_idle":hero.tread_stable_samples>=12 and hero.tread_max_pitch<.28 and hero.tread_head_clearance>.10 and hero.tread_bad_frames==0 and hero.tread_resume_count>=1 and no_aim_in_water,
-		"captures":capture_path=="" or capture_count==17
+		"water_sprint":hero.swim_sprint_ticks>=15 and hero.swim_normal_ticks>=30 and hero.swim_sprint_seen>=1 and hero.swim_sprint_released>=1 and float(abilities["swim_sprint_speed_mps"])>float(abilities["swim_normal_speed_mps"])*1.35,
+		"cute_source_derivative":guards[1].cute_bones.size()==2 and guards[0].cute_palette_surfaces>0 and guards[1].cute_palette_surfaces>0,
+		"death_smoke_cleanup":guards[0].death_cleanup_ok() and guards[1].death_cleanup_ok(),
+		"captures":capture_path=="" or capture_count==19
 	}
 	var ok:bool=true
 	for k:String in checks:ok=ok and bool(checks[k])

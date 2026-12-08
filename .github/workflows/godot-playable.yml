@@ -1,11 +1,18 @@
-name: River Playable V0.8
+name: River Playable V0.9.3
 on:
   push:
     branches: ['spike/godot-3d-feasibility']
     paths:
       - 'river_lab/scripts/river_playable.gd'
+      - 'river_lab/scripts/third_person_camera_rig.gd'
+      - 'river_lab/shaders/camera_foliage_fade.gdshader'
+      - 'river_lab/tests/camera_v09_tests.gd'
+      - 'river_lab/tests/camera_v092_map_tests.gd'
       - 'river_lab/scripts/imported_enemy.gd'
+      - 'river_lab/scripts/creature_death_smoke.gd'
       - 'river_lab/scripts/playable_hero_v08.gd'
+      - 'river_lab/scripts/aim_lower_body.gd'
+      - 'river_lab/tests/aim_gait_v093_tests.gd'
       - 'river_lab/scripts/river_archery.gd'
       - 'river_lab/scripts/river_actor.gd'
       - 'river_lab/tools/acquire_assets.py'
@@ -42,6 +49,12 @@ jobs:
           grep -q '^4.5.2.stable' river_lab/reports/version.log
           "$godot" --headless --path river_lab --check-only --script res://scripts/river_playable.gd 2>&1 | tee river_lab/reports/battle-parse.log
           ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/battle-parse.log
+      - name: Real sphere camera and independent foliage tests
+        run: |
+          set -euo pipefail
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/camera_v09_tests.gd 2>&1 | tee river_lab/reports/camera-v09.log
+          grep -q 'CAMERA_V09 PASS' river_lab/reports/camera-v09.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/camera-v09.log
       - name: Real engine melee contract tests
         run: |
           set -euo pipefail
@@ -53,6 +66,25 @@ jobs:
           python river_lab/tools/acquire_assets.py 2>&1 | tee river_lab/reports/acquire.log
           timeout 180 "$GODOT_BIN" --headless --path river_lab --editor --import 2>&1 | tee river_lab/reports/import.log
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' river_lab/reports/import.log
+      - name: Real aim gait legacy red and planted-feet green
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 80 "$GODOT_BIN" --headless --path river_lab --script res://tests/aim_gait_v093_tests.gd -- --legacy-aim-slide 2>&1 | tee river_lab/reports/aim-gait-red.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -eq 1
+          grep -q 'AIM_GAIT_V093 FAIL' river_lab/reports/aim-gait-red.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/aim-gait-red.log
+          timeout 80 "$GODOT_BIN" --headless --path river_lab --script res://tests/aim_gait_v093_tests.gd 2>&1 | tee river_lab/reports/aim-gait-green.log
+          grep -q 'AIM_GAIT_V093 PASS' river_lab/reports/aim-gait-green.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/aim-gait-green.log
+      - name: Reproduce tree occlusion on actual imported River Lab map
+        run: |
+          set -euo pipefail
+          timeout 65 "$GODOT_BIN" --headless --path river_lab --script res://tests/camera_v092_map_tests.gd 2>&1 | tee river_lab/reports/camera-map-v092.log
+          grep -q 'CAMERA_MAP_V092 PASS' river_lab/reports/camera-map-v092.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/camera-map-v092.log
       - name: Real ability projectile and block regression
         run: |
           set -euo pipefail
@@ -66,6 +98,21 @@ jobs:
           sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1 ffmpeg
           LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' python river_lab/tools/test_os_input.py 2>&1 | tee river_lab/reports/os-input-run.log
           grep -q 'REAL_OS_INPUT PASS' river_lab/reports/os-input-run.log
+      - name: Record actual four-direction aim gait
+        run: |
+          set -euo pipefail
+          mkdir -p river_lab/reports/aim-gait-captures
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 360 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --write-movie "$RUNNER_TEMP/aim-gait.avi" --fixed-fps 60 --script res://tests/aim_gait_v093_tests.gd -- --gait-captures "$PWD/river_lab/reports/aim-gait-captures" 2>&1 | tee river_lab/reports/aim-gait-render.log
+          grep -q 'AIM_GAIT_V093 PASS' river_lab/reports/aim-gait-render.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/aim-gait-render.log
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/aim-gait.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/aim-gait.mp4
+      - name: Real authored forest camera captures
+        run: |
+          set -euo pipefail
+          mkdir -p river_lab/reports/camera-map-captures
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 210 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/camera_v092_map_tests.gd -- --camera-map-captures "$PWD/river_lab/reports/camera-map-captures" 2>&1 | tee river_lab/reports/camera-map-render.log
+          grep -q 'CAMERA_MAP_V092 PASS' river_lab/reports/camera-map-render.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/camera-map-render.log
       - name: Forward and reverse actual encounters
         run: |
           set -euo pipefail
@@ -82,7 +129,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 timeout 600 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --write-movie "$RUNNER_TEMP/battle.avi" --fixed-fps 60 res://scenes/river_playable.tscn -- --capture "$PWD/river_lab/reports/battle-captures" --report "$PWD/river_lab/reports/battle-render.json" 2>&1 | tee river_lab/reports/battle-render.log
           ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/battle-render.log
           grep -q 'BATTLE_RESULT .* PASS=true' river_lab/reports/battle-render.log
-          test "$(find river_lab/reports/battle-captures -name '*.png' | wc -l)" -eq 17
+          test "$(find river_lab/reports/battle-captures -name '*.png' | wc -l)" -eq 19
           ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/battle.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/river-battle.mp4
           ffprobe -v error -show_format -show_streams -of json river_lab/reports/river-battle.mp4 > river_lab/reports/battle-movie-info.json
       - name: Independent battle and water-life quality gates
