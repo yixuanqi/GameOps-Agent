@@ -46,6 +46,13 @@ with log.open('w',encoding='utf8') as f:
         x('mousedown','3')
         wait_marker('OS_BOW_AIM_STARTED')
         wait_marker('OS_BOW_HELD')
+        # Simulate a pointer ownership loss while the actual RMB remains held.
+        press('F9')
+        wait_marker('OS_AIM_CAPTURE_RESTORED')
+        x('mousemove_relative','--','100','-60')
+        wait_marker('OS_AIM_CAMERA_MOVED_AFTER_RESTORE')
+        x('mousemove_relative','--','-100','60')
+        time.sleep(.55)
         # Real aiming locomotion, opposite directions return near the initial point.
         for key in ['a','d','w','s']:
             x('keydown',key)
@@ -72,6 +79,6 @@ with log.open('w',encoding='utf8') as f:
         print('REAL_OS_INPUT PASS',json.dumps(d))
     finally:
         if proc.poll() is None:
-            subprocess.run(['xdotool','keyup','a','d','j','space','Shift_L'],check=False)
+            subprocess.run(['xdotool','keyup','a','d','w','s','j','space','Shift_L'],check=False)
             proc.terminate();proc.wait(timeout=10)
         print(log.read_text(errors='replace')[-12000:])

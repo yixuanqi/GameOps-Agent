@@ -33,6 +33,13 @@ var arrow_damage_events:Array[Dictionary]=[]
 var aim_pressed:bool=false
 var aim_released:bool=false
 var right_held:bool=false
+var aim_capture_samples:int=0
+var aim_capture_recoveries:int=0
+var aim_capture_injected:bool=false
+var aim_capture_test_recovered:bool=false
+var aim_capture_yaw:float=0.0
+var aim_capture_pitch:float=0.0
+var aim_capture_view_moved:bool=false
 var crosshair:Label
 var sprint_logged:bool=false
 var sprint_release_logged:bool=false
@@ -322,7 +329,7 @@ func _input(event:InputEvent)->void:
 			if event.pressed:
 				left_down=false;left_drag=false;pending_attack=0
 				aim_pressed=true;manual_started=true
-				if hero.can_aim() and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+				if hero.can_aim():sync_pointer_owner(true)
 			else:
 				aim_released=true
 				if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -342,8 +349,8 @@ func _input(event:InputEvent)->void:
 				if not right_held and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseMotion:
 		if right_held and (hero.state=="bow_aim" or aim_pressed):
-			orbit_camera.orbit(event.relative,true)
-			aim_motion_pixels+=event.relative.length()
+			orbit_camera.orbit(event.screen_relative,true)
+			aim_motion_pixels+=event.screen_relative.length()
 		elif left_down:
 			left_path+=event.relative
 			if not left_drag and left_path.length()>=8.0:
@@ -351,6 +358,20 @@ func _input(event:InputEvent)->void:
 				orbit_camera.orbit(left_path);left_path=Vector2.ZERO
 				if DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 			elif left_drag:orbit_camera.orbit(event.relative)
+func sync_pointer_owner(pending:bool=false)->void:
+	if DisplayServer.get_name()=="headless" or auto_mode or not scene_ok:return
+	var aiming:bool=right_held and (hero.state=="bow_aim" or pending)
+	var wants_capture:bool=aiming or (left_down and left_drag and not right_held)
+	var wanted:=Input.MOUSE_MODE_CAPTURED if wants_capture else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode!=wanted:
+		Input.mouse_mode=wanted
+		if aiming and not pending:
+			aim_capture_recoveries+=1
+			if input_smoke and aim_capture_injected:
+				aim_capture_test_recovered=true
+				aim_capture_yaw=orbit_camera.view_yaw;aim_capture_pitch=orbit_camera.view_pitch
+				print("OS_AIM_CAPTURE_RESTORED")
+	if aiming and not pending and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:aim_capture_samples+=1
 func _notification(what:int)->void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
 		held.clear();left_down=false;left_drag=false;right_held=false
@@ -360,6 +381,9 @@ func _notification(what:int)->void:
 func _unhandled_input(event:InputEvent)->void:
 	if automated and not input_smoke:return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if input_smoke and event.physical_keycode==KEY_F9 and hero.state=="bow_aim" and right_held:
+			aim_capture_injected=true;Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+			print("OS_AIM_CAPTURE_FAULT_INJECTED");return
 		if input_smoke and event.physical_keycode==KEY_F10:
 			finish_input_smoke();return
 		if event.physical_keycode==KEY_F1:
@@ -436,13 +460,14 @@ func finish_input_smoke()->void:
 	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
 	checks["release_direction"]=a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>5
 	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
+	checks["aim_pointer_recovery"]=aim_capture_samples>=60 and aim_capture_test_recovered and aim_capture_view_moved and aim_capture_recoveries>=1
 	checks["aim_walk_os"]=hero.aim_gait.movement_frames>=72 and hero.aim_gait.steps[0]>=1 and hero.aim_gait.steps[1]>=1
 	for key:String in aim_walk_input_ticks:checks["aim_walk_os"]=bool(checks["aim_walk_os"]) and int(aim_walk_input_ticks[key])>=18
 	checks["aim_composition"]=orbit_camera.composition_samples>=30 and orbit_camera.composition_bad==0 and orbit_camera.min_aim_distance>3.2
 	checks["aim_orbit_facing"]=hero.view_facing_samples>=60 and hero.view_facing_bad==0 and hero.view_arrow_backwards==0 and hero.view_target_min_m>1.0 and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
-	var r:Dictionary={"aim_walk_input_ticks":aim_walk_input_ticks,"aim_motion_pixels":aim_motion_pixels,"aim_view_fallbacks":aim_view_fallbacks,"aim_sweep_capture_bins":aim_sweep_captures.size(),"camera":orbit_camera.report(),"drag_count":drag_count,"drag_false_attacks":drag_false_attacks,"aim_center_frames":aim_center_frames,"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
+	var r:Dictionary={"aim_capture_samples":aim_capture_samples,"aim_capture_recoveries":aim_capture_recoveries,"aim_capture_view_moved":aim_capture_view_moved,"aim_walk_input_ticks":aim_walk_input_ticks,"aim_motion_pixels":aim_motion_pixels,"aim_view_fallbacks":aim_view_fallbacks,"aim_sweep_capture_bins":aim_sweep_captures.size(),"camera":orbit_camera.report(),"drag_count":drag_count,"drag_false_attacks":drag_false_attacks,"aim_center_frames":aim_center_frames,"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
 	print("OS_INPUT_RESULT ",JSON.stringify(r)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
 	if idx>=0 and idx+1<args.size():
@@ -542,6 +567,7 @@ func _physics_process(delta:float)->void:
 				aim_pressed=false
 				if hero.begin_bow(cursor_target()):
 					hero.set_view_aim(cursor_target(),camera_aim_forward())
+					sync_pointer_owner()
 					pending_attack=0;pending_jump=0
 					if input_smoke:print("OS_BOW_AIM_STARTED")
 				elif DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -591,7 +617,10 @@ func _physics_process(delta:float)->void:
 						request_capture("bow-orbit-"+str(bin))
 				if input_smoke and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0 and not has_meta("os_aim_sweep_logged"):
 					set_meta("os_aim_sweep_logged",true);print("OS_AIM_SWEEP_DONE ",hero.view_aim_yaw_bins.size())
-		if right_held and hero.state!="bow_aim" and not aim_pressed and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+		sync_pointer_owner()
+		if input_smoke and aim_capture_test_recovered and not aim_capture_view_moved and hero.state=="bow_aim":
+			if absf(angle_difference(aim_capture_yaw,orbit_camera.view_yaw))>.12 and absf(aim_capture_pitch-orbit_camera.view_pitch)>.035:
+				aim_capture_view_moved=true;print("OS_AIM_CAMERA_MOVED_AFTER_RESTORE")
 		if axis.length()>.05 and prior_state in ["land","wade","swim"] and hero.state in ["land","wade","swim"]:
 			manual_move_ticks+=1
 			manual_move_m+=distance_xz(hero.position,prior_position)

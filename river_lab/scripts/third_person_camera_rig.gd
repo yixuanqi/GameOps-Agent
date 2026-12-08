@@ -14,6 +14,7 @@ var view_initialized:bool=false
 var aim_blend:float=0
 var aim_pitch:float=.16
 var aim_mode:bool=false
+var aim_pitch_prepared:bool=false
 var avoid_shift:=Vector2.ZERO
 var tree_bodies:Array[StaticBody3D]=[]
 var tree_rids:Array[RID]=[]
@@ -48,6 +49,8 @@ func orbit(relative:Vector2,aim:bool=false)->void:
 	var speed:float=.0032 if aim else .005
 	yaw=wrapf(yaw-relative.x*speed,-PI,PI)
 	if aim:
+		if not aim_mode and not aim_pitch_prepared:
+			aim_pitch=clampf(pitch,.08,.22);aim_pitch_prepared=true
 		aim_pitch=clampf(aim_pitch+relative.y*speed,-.35,.60)
 	else:pitch=clampf(pitch+relative.y*speed,.10,1.02)
 	orbit_radians+=relative.length()*speed
@@ -196,7 +199,8 @@ func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 	if not is_instance_valid(camera) or not is_instance_valid(actor):return
 	if not view_initialized:
 		view_yaw=yaw;view_pitch=pitch;view_initialized=true
-	if aim and not aim_mode:aim_pitch=clampf(pitch,.08,.22)
+	if aim and not aim_mode and not aim_pitch_prepared:aim_pitch=clampf(pitch,.08,.22)
+	if not aim:aim_pitch_prepared=false
 	aim_mode=aim
 	aim_blend=move_toward(aim_blend,1.0 if aim else 0.0,delta*5.5)
 	if not freeze_angles:

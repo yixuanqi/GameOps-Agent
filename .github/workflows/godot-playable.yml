@@ -1,4 +1,4 @@
-name: River Playable V0.9.3
+name: River Playable V0.9.4
 on:
   push:
     branches: ['spike/godot-3d-feasibility']
@@ -12,6 +12,8 @@ on:
       - 'river_lab/scripts/creature_death_smoke.gd'
       - 'river_lab/scripts/playable_hero_v08.gd'
       - 'river_lab/scripts/aim_lower_body.gd'
+      - 'river_lab/scripts/boot_ground_contact.gd'
+      - 'river_lab/tests/boot_ground_v094_tests.gd'
       - 'river_lab/tests/aim_gait_v093_tests.gd'
       - 'river_lab/scripts/river_archery.gd'
       - 'river_lab/scripts/river_actor.gd'
@@ -79,6 +81,19 @@ jobs:
           timeout 80 "$GODOT_BIN" --headless --path river_lab --script res://tests/aim_gait_v093_tests.gd 2>&1 | tee river_lab/reports/aim-gait-green.log
           grep -q 'AIM_GAIT_V093 PASS' river_lab/reports/aim-gait-green.log
           ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/aim-gait-green.log
+      - name: Actual boot mesh on dry slopes legacy red and corrected green
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 100 "$GODOT_BIN" --headless --path river_lab --script res://tests/boot_ground_v094_tests.gd -- --legacy-aim-sole 2>&1 | tee river_lab/reports/boot-ground-red.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -eq 1
+          grep -q 'BOOT_GROUND_V094 FAIL' river_lab/reports/boot-ground-red.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/boot-ground-red.log
+          timeout 100 "$GODOT_BIN" --headless --path river_lab --script res://tests/boot_ground_v094_tests.gd 2>&1 | tee river_lab/reports/boot-ground-green.log
+          grep -q 'BOOT_GROUND_V094 PASS' river_lab/reports/boot-ground-green.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/boot-ground-green.log
       - name: Reproduce tree occlusion on actual imported River Lab map
         run: |
           set -euo pipefail

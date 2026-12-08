@@ -42,3 +42,7 @@ Read V0.9.2 in PLAYABLE_CONTRACT.md. Do not conflate player physics with camera 
 
 ## V0.9.3 aim locomotion correction
 Read V0.9.3 PLAYABLE_CONTRACT.md. Lower body is layered independently while aiming; planted/swing ankle targets use physical displacement and actual rig. Run legacy-red/new-green four-direction foot measurements and genuine OS RMB movement; preserve all camera, bow, death and water gates. Verify actual captures and distinguish ankle proxy from exact sole contact.
+
+
+## V0.9.4 foot mesh and aim camera fix
+Read V0.9.4 PLAYABLE_CONTRACT.md. Require actual skinned boot-to-terrain gap on real slopes, legacy-red/candidate-green and real OS capture-loss recovery while held RMB. Do not replace geometry/contact evidence with ankle-height-only metrics or claim exact full mesh intersection.

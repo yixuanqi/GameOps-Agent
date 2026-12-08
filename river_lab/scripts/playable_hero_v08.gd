@@ -306,7 +306,8 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 	if state=="bow_aim":aim_charge=minf(1.0,aim_charge+delta/.65)
 	anim.advance(delta);skeleton.force_update_all_bone_transforms()
 	if not legacy_aim_slide:
-		aim_gait.apply(delta,global_position-previous_position,state=="bow_aim" and is_on_floor())
+		if is_on_floor():aim_gait.apply(delta,global_position-previous_position,state=="bow_aim")
+		else:aim_gait.reset()
 	if state=="bow_aim" or bow_release_pending:
 		align_bow_pose(delta)
 		measure_view_aim()
@@ -325,7 +326,10 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 	if state in ["bow_aim","bow_release"]:
 		_bow_advance(delta,axis);return
 	var before:=position;var previous:=state
+	if aim_gait.idle_grounding:aim_gait.reset()
 	super.advance(delta,axis,attack,jump)
+	if not legacy_aim_slide and not aim_gait.legacy_sole and not bool(world.get("auto_mode")) and state=="land" and active_clip=="Idle" and is_on_floor() and axis.length()<.04:
+		aim_gait.apply_idle_ground(delta)
 	if previous=="land" and state=="land" and axis.length()>.90:
 		var distance:=Vector2(position.x-before.x,position.z-before.z).length()
 		if sprint_requested:sprint_ticks+=1;sprint_distance+=distance
