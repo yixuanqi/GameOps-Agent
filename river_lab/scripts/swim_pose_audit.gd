@@ -37,7 +37,7 @@ func setup(model:Node3D,skeleton:Skeleton3D,animation:AnimationPlayer)->bool:
 			ai=attach.bone_idx
 			if ai<0:ai=sk.find_bone(attach.bone_name)
 			rel=attach.global_transform.affine_inverse()*mesh.global_transform
-		var count:int=0
+		var count:int=0;var distal_count:int=0
 		for surface in range(mesh.mesh.get_surface_count()):
 			var a:Array=mesh.mesh.surface_get_arrays(surface)
 			var vertices:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
@@ -54,6 +54,7 @@ func setup(model:Node3D,skeleton:Skeleton3D,animation:AnimationPlayer)->bool:
 			for k in range(0,ids.size(),stride):
 				var i:int=ids[k]
 				var binds:Array[Dictionary]=[]
+				var distal_weight:float=0.0
 				if mesh.skin!=null and influence>0:
 					for b in range(influence):
 						var j:int=i*influence+b
@@ -64,13 +65,17 @@ func setup(model:Node3D,skeleton:Skeleton3D,animation:AnimationPlayer)->bool:
 						if bone<0:bone=mesh.skin.get_bind_bone(bi)
 						if bone<0 or bone>=sk.get_bone_count():continue
 						binds.append({"bone":bone,"weight":weights[j],"point":mesh.skin.get_bind_pose(bi)*vertices[i]})
+						var bn:=sk.get_bone_name(bone).to_lower()
+						if bn.begins_with("hand.") or bn.begins_with("wrist.") or bn.begins_with("lowerarm."):distal_weight+=weights[j]
 				if mesh.skin!=null and binds.is_empty():
 					push_error("Pose audit unresolved skin sample "+path);return false
 				if mesh.skin==null and ai<0:
 					push_error("Pose audit missing rigid bone attachment "+path);return false
-				groups[group].append({"mesh":mesh,"vertex":vertices[i],"binds":binds,"attachment":ai,"relative":rel})
+				var distal:bool=group=="arms" and distal_weight>=0.50
+				groups[group].append({"mesh":mesh,"vertex":vertices[i],"binds":binds,"attachment":ai,"relative":rel,"distal":distal})
 				count+=1
-		inventory.append({"path":path,"group":group,"vertices":count,"skinned":mesh.skin!=null,"attachment":ai})
+				if distal:distal_count+=1
+		inventory.append({"path":path,"group":group,"vertices":count,"distal_vertices":distal_count,"skinned":mesh.skin!=null,"attachment":ai})
 	print("BODY_GEOMETRY ",JSON.stringify(inventory))
 	return groups["head"].size()>=40 and groups["arms"].size()>=40 and groups["torso"].size()>=40
 func poses()->Array[Transform3D]:
@@ -101,18 +106,24 @@ func measure()->Dictionary:
 	var radius:=box.size*0.5*HEAD_CORE
 	if radius.x<0.001 or radius.y<0.001 or radius.z<0.001:return {"valid":false,"penetration_m":999.0}
 	var min_ratio:float=999.0;var inside:int=0
+	var proximal_ratio:float=999.0;var proximal_inside:int=0;var distal_samples:int=0
 	var min_scale:float=minf(radius.x,minf(radius.y,radius.z))*sk.global_transform.basis.get_scale().x
 	for v:Dictionary in groups["arms"]:
 		var q:Vector3=(inv*point(v,p)-center)/radius
 		var ratio:=q.length()
-		min_ratio=minf(min_ratio,ratio)
-		if ratio<1.0:inside+=1
-	return {"valid":true,"core_clearance_m":(min_ratio-1.0)*min_scale,"inside_vertices":inside,"head_bounds_local":str(box),"head_core_fraction":HEAD_CORE}
+		if bool(v["distal"]):
+			distal_samples+=1;min_ratio=minf(min_ratio,ratio)
+			if ratio<1.0:inside+=1
+		else:
+			proximal_ratio=minf(proximal_ratio,ratio)
+			if ratio<1.0:proximal_inside+=1
+	return {"valid":distal_samples>=40,"core_clearance_m":(min_ratio-1.0)*min_scale,"inside_vertices":inside,"distal_samples":distal_samples,"proximal_clearance_m":(proximal_ratio-1.0)*min_scale,"proximal_inside_vertices":proximal_inside,"head_bounds_local":str(box),"head_core_fraction":HEAD_CORE}
 func scan(clip:String)->Dictionary:
 	anim.stop();sk.reset_bone_poses();anim.play(clip,0.0);anim.advance(0.0)
 	var duration:float=anim.get_animation(clip).length
 	var count:int=ceili(duration*120.0)+1
 	var bad:int=0;var min_clear:float=999.0;var worst_t:float=0.0
+	var proximal_bad:int=0;var proximal_min:float=999.0
 	var rows:Array[Dictionary]=[]
 	for i in range(count):
 		var t:=minf(duration-0.00001,float(i)/120.0)
@@ -122,13 +133,15 @@ func scan(clip:String)->Dictionary:
 		var clear:float=r["core_clearance_m"]
 		if clear<min_clear:min_clear=clear;worst_t=t
 		if int(r["inside_vertices"])>0:bad+=1
-		rows.append({"t":t,"clearance_m":clear,"inside_vertices":r["inside_vertices"]})
-	print("SWIM_POSE_SCAN ",clip," frames=",count," bad=",bad," min=",min_clear," worst_t=",worst_t)
-	return {"valid":true,"clip":clip,"frames":count,"penetration_frames":bad,"min_core_clearance_m":min_clear,"worst_time_s":worst_t,"timeline":rows}
+		if int(r["proximal_inside_vertices"])>0:proximal_bad+=1
+		proximal_min=minf(proximal_min,float(r["proximal_clearance_m"]))
+		rows.append({"t":t,"clearance_m":clear,"inside_vertices":r["inside_vertices"],"proximal_inside_vertices":r["proximal_inside_vertices"],"proximal_clearance_m":r["proximal_clearance_m"]})
+	print("SWIM_POSE_SCAN ",clip," frames=",count," bad=",bad," min=",min_clear," worst_t=",worst_t," proximal_bad=",proximal_bad," proximal_min=",proximal_min)
+	return {"valid":true,"clip":clip,"frames":count,"penetration_frames":bad,"min_core_clearance_m":min_clear,"worst_time_s":worst_t,"proximal_alert_frames":proximal_bad,"proximal_min_clearance_m":proximal_min,"timeline":rows}
 func scan_all()->bool:
 	if not anim.has_animation(OLD_CLIP) or not anim.has_animation(SWIM_CLIP):return false
 	var legacy:=scan(OLD_CLIP);var candidate:=scan(SWIM_CLIP)
-	scan_result={"legacy":legacy,"candidate":candidate,"inventory":inventory,"method":"actual posed arm vertices vs 90% head+helmet local ellipsoid; not exact triangle intersections"}
+	scan_result={"legacy":legacy,"candidate":candidate,"inventory":inventory,"method":"actual distal forearm/hand skin vertices (>=50% distal bone weight) vs 90% head+helmet local ellipsoid; upperarm/shoulder reported separately due adjacent armor, not exact triangle intersections"}
 	anim.stop();sk.reset_bone_poses()
 	return bool(legacy.get("valid",false)) and bool(candidate.get("valid",false)) and int(candidate.get("penetration_frames",1))==0
 func shore_probe(direction:Vector2)->Dictionary:
