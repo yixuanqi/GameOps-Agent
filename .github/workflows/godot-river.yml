@@ -11,7 +11,7 @@ permissions:
 jobs:
   river-linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +31,18 @@ jobs:
           grep -q '^4.5.2.stable' river_lab/reports/version.log
           "$godot" --headless --path river_lab --check-only --script res://scripts/river_scene.gd 2>&1 | tee river_lab/reports/parse.log
           ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/parse.log
+      - name: Real water-boundary regression (V0.2 Red and corrected Green)
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/water_contract_tests.gd -- --legacy-policy > river_lab/reports/water-legacy-red.log 2>&1
+          code=$?
+          set -e
+          cat river_lab/reports/water-legacy-red.log
+          test "$code" -eq 1
+          grep -E 'WATER_RULE_SUMMARY total=12 failed=[1-9]' river_lab/reports/water-legacy-red.log
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/water_contract_tests.gd 2>&1 | tee river_lab/reports/water-green.log
+          grep -q 'WATER_RULE_SUMMARY total=12 failed=0' river_lab/reports/water-green.log
       - name: Acquire locked lowpoly models and author real swim animation
         run: |
           set -euo pipefail
@@ -43,11 +55,14 @@ jobs:
       - name: Replay genuine physics and skeleton (Green and deliberate Red)
         run: |
           set -euo pipefail
-          timeout 45 "$GODOT_BIN" --headless --path river_lab -- --verify --report "$PWD/river_lab/reports/test.json" 2>&1 | tee river_lab/reports/test.log
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --report "$PWD/river_lab/reports/test.json" 2>&1 | tee river_lab/reports/test.log
           grep -q 'PASS=true' river_lab/reports/test.log
           ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/test.log
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --reverse --report "$PWD/river_lab/reports/reverse.json" 2>&1 | tee river_lab/reports/reverse.log
+          grep -q 'PASS=true' river_lab/reports/reverse.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/reverse.log
           set +e
-          timeout 45 "$GODOT_BIN" --headless --path river_lab -- --verify --force-red --report "$PWD/river_lab/reports/red.json" > river_lab/reports/red.log 2>&1
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --force-red --report "$PWD/river_lab/reports/red.json" > river_lab/reports/red.log 2>&1
           code=$?
           set -e
           cat river_lab/reports/red.log
@@ -62,7 +77,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --write-movie "$RUNNER_TEMP/river.avi" --fixed-fps 30 -- --capture "$PWD/river_lab/reports/captures" --report "$PWD/river_lab/reports/render-result.json" 2>&1 | tee river_lab/reports/render.log
           ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/render.log
           grep -q 'PASS=true' river_lab/reports/render.log
-          test "$(find river_lab/reports/captures -name '*.png' | wc -l)" -eq 8
+          test "$(find river_lab/reports/captures -name '*.png' | wc -l)" -eq 15
           ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/river.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/river-demo.mp4
           ffprobe -v error -show_format -show_streams -of json river_lab/reports/river-demo.mp4 > river_lab/reports/movie-info.json
       - name: Preserve real original evidence
