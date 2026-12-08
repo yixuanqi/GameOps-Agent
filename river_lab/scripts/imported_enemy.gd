@@ -18,6 +18,10 @@ var audit_bone:int=0
 var actual_motion:float=0.0
 var pose_trace:Array[Dictionary]=[]
 var source_ok:bool=false
+var cute_bones:Dictionary={}
+var cute_factors:Dictionary={}
+var cute_scale:=Vector3.ONE
+var cute_palette_surfaces:int=0
 func skin_points()->Array[Transform3D]:
 	rig.force_update_all_bone_transforms()
 	var p:Array[Transform3D]=[]
@@ -65,6 +69,39 @@ func update_geometry()->void:
 		if bool(v["strike"]):strike_vertices.append(p)
 		if first:posed_bounds=AABB(p,Vector3.ZERO);first=false
 		else:posed_bounds=posed_bounds.expand(p)
+func apply_cute_bones()->void:
+	for idx:int in cute_bones:
+		rig.set_bone_pose_scale(idx,Vector3(cute_bones[idx])*float(cute_factors[idx]))
+	rig.force_update_all_bone_transforms()
+func configure_cute_visual(kind:String)->void:
+	# Fox Neck3 parents Head and both ears. Keep the authored skin and native clips.
+	cute_scale=Vector3(1.07,1.03,.88) if kind=="fox" else Vector3(.96,1.10,.96)
+	imported.scale*=cute_scale
+	if kind=="fox":
+		for bone:String in ["Neck3","Head"]:
+			var idx:=rig.find_bone(bone)
+			if idx>=0:
+				cute_bones[idx]=rig.get_bone_pose_scale(idx)
+				cute_factors[idx]=1.20 if bone=="Neck3" else 1.07
+	apply_cute_bones()
+	for node:Node in imported.find_children("*","MeshInstance3D",true,false):
+		var mesh:=node as MeshInstance3D
+		if mesh.mesh==null:continue
+		for k:int in range(mesh.mesh.get_surface_count()):
+			var src:=mesh.mesh.surface_get_material(k) as StandardMaterial3D
+			if src==null:continue
+			var m:=src.duplicate() as StandardMaterial3D
+			m.roughness=.87;m.metallic=0;m.metallic_specular=.23
+			if kind=="fox":
+				match src.resource_name.to_lower():
+					"main":m.albedo_color=Color("#e5a36c")
+					"main_light":m.albedo_color=Color("#fff0d8")
+					"grey":m.albedo_color=Color("#9c8171")
+					"black":m.albedo_color=Color("#674d4b")
+					"eyes":m.albedo_color=Color("#362a31")
+			elif m.albedo_color.g>m.albedo_color.r*1.12:
+				m.albedo_color=m.albedo_color.lerp(Color("#a9d88c"),.35)
+			mesh.set_surface_override_material(k,m);cute_palette_surfaces+=1
 func setup(kind:String,id:String,start:Vector3)->void:
 	species=kind;fighter_id=id;position=start;hp=64;max_hp=64;damage=10
 	collision_radius=.42 if kind=="slime" else .40
@@ -93,6 +130,7 @@ func setup(kind:String,id:String,start:Vector3)->void:
 	update_geometry()
 	if posed_bounds.size.y<.0001 or posed_bounds.size.y>10000:push_error("Invalid source pose bounds");return
 	imported.scale*=float(source_info["target_height"])/posed_bounds.size.y
+	configure_cute_visual(kind)
 	sample_clock=-1;update_geometry()
 	var center:=posed_bounds.get_center()
 	imported.position+=Vector3(position.x-center.x,position.y-rest_center-posed_bounds.position.y,position.z-center.z)
@@ -135,7 +173,7 @@ func update_pose()->void:
 		pose_clip=desired
 	clips.speed_scale=speed
 	if not death_finished:clips.advance(delta)
-	rig.force_update_all_bone_transforms()
+	apply_cute_bones()
 	var t:=normalized_attack_time()
 	tell.visible=state=="attack_creature" and t<.27
 	if tell.visible:tell.scale=Vector3.ONE*(.88+.18*sin(t/.27*PI))
@@ -172,5 +210,6 @@ func report()->Dictionary:
 	r["asset_source"]=source_info;r["source_ok"]=source_ok;r["source_bones"]=rig.get_bone_count() if rig!=null else 0
 	r["skin_samples"]=skin_vertices.size();r["strike_samples"]=strike_vertices.size()
 	r["source_clips"]=Array(clips.get_animation_list()) if clips!=null else []
+	r["cute_body_scale"]=[cute_scale.x,cute_scale.y,cute_scale.z];r["cute_rig_bones"]=cute_bones.size();r["cute_palette_surfaces"]=cute_palette_surfaces
 	r["pose_trace"]=pose_trace
 	return r
