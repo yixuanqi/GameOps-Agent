@@ -98,8 +98,8 @@ def author_swim(doc,binary,legacy=False):
     if not legacy:
         # Open recovery lanes around this rig's oversized helmet, not across the face.
         # Target directions in upright source world space, left/right mirrored.
-        upper=[(.70,.68,.24),(.92,.35,.18),(.94,-.12,.21),(.78,-.60,.15),(.79,-.34,.44),(.86,.45,.28),(.70,.68,.24)]
-        lower=[(.60,.72,.32),(.95,.27,.22),(.83,-.51,.22),(.56,-.79,.24),(.65,.40,.62),(.72,.60,.34),(.60,.72,.32)]
+        upper=[(.94,-.17,.30),(.97,-.12,.20),(.91,-.37,.16),(.71,-.69,.14),(.86,-.35,.38),(.96,-.16,.20),(.94,-.17,.30)]
+        lower=[(.29,.92,.24),(.88,.40,.21),(.76,-.60,.24),(.49,-.84,.20),(.55,.50,.67),(.48,.84,.24),(.29,.92,.24)]
     values={i:[] for i in joints}
     for frame in range(len(times)):
         poses=dict(local)
