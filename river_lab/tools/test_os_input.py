@@ -24,6 +24,10 @@ with log.open('w',encoding='utf8') as f:
         x('windowfocus','--sync',win);time.sleep(1.0)
         x('keydown','a')
         wait_marker('OS_MOVE_PROGRESS')
+        x('keydown','Shift_L')
+        wait_marker('OS_SPRINT_PROGRESS')
+        x('keyup','Shift_L')
+        wait_marker('OS_SPRINT_RELEASED')
         x('keyup','a')
         press('d',.45)
         press('j')
@@ -35,6 +39,13 @@ with log.open('w',encoding='utf8') as f:
         press('space')
         wait_marker('OS_JUMP_STARTED')
         wait_marker('OS_JUMP_COMPLETED')
+        x('mousemove','--window',win,'640','360')
+        x('mousedown','3')
+        wait_marker('OS_BOW_AIM_STARTED')
+        wait_marker('OS_BOW_HELD')
+        assert 'OS_BOW_FIRED' not in log.read_text(errors='replace'), 'shot before release'
+        x('mouseup','3')
+        wait_marker('OS_BOW_FIRED')
         press('F10')
         code=proc.wait(timeout=25)
         assert code==0,(code,log.read_text(errors='replace')[-5000:])
@@ -42,6 +53,6 @@ with log.open('w',encoding='utf8') as f:
         print('REAL_OS_INPUT PASS',json.dumps(d))
     finally:
         if proc.poll() is None:
-            subprocess.run(['xdotool','keyup','a','d','j','space'],check=False)
+            subprocess.run(['xdotool','keyup','a','d','j','space','Shift_L'],check=False)
             proc.terminate();proc.wait(timeout=10)
         print(log.read_text(errors='replace')[-12000:])
