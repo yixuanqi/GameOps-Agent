@@ -94,10 +94,11 @@ func make_bend() -> void:
 		straw.rotation.y = -theta+PI*.5
 	nest_animal = preload("res://assets/quaternius/pond_alpaca.glb").instantiate()
 	add_child(nest_animal)
-	nest_animal.position = ground(NEST+Vector2(.62,1.05))
-	nest_animal.scale = Vector3.ONE*.19
-	nest_animal.rotation.y = -2.62
+	nest_animal.position = ground(NEST+Vector2(-1.32,-1.02))
+	nest_animal.scale = Vector3.ONE*.255
+	nest_animal.rotation.y = .96
 	animal_clips = nest_animal.find_children("*","AnimationPlayer",true,false)[0]
+	animal_clips.get_animation("Graze").loop_mode = Animation.LOOP_LINEAR
 	animal_clips.play("Look")
 
 func make_fruit_basket() -> void:
@@ -148,7 +149,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			transfer(Fruit.AT_NEST,self,ground(NEST)+Vector3.UP*.15,.9)
 			animal_clips.play("Walk",.15)
 			var approach := create_tween()
-			approach.tween_property(nest_animal,"position",ground(NEST+Vector2(.34,.61)),.85)
+			approach.tween_property(nest_animal,"position",ground(NEST+Vector2(-.66,-.46)),1.1)
 			approach.tween_callback(func(): animal_clips.play("Graze",.2))
 			return
 		if fruit==Fruit.CARRIED and nearby(CART):
@@ -207,6 +208,7 @@ func _physics_process(delta: float) -> void:
 		action_hint.text="E  /  Leave pears in the grass nest" if nearby(NEST) else ("E  /  Set pears on the cart" if nearby(CART) else "Pear basket  /  Grass nest or village cart")
 	if test_trace and Engine.get_physics_frames()%15==0:
 		print("PEAR_STATE ",Fruit.keys()[fruit]," ",basket.get_parent().name)
+		print("PEAR_RETURN ",pool.material_override.albedo_color.to_html(false)," ",resident_clips.current_animation," ",wheel.rotation.x," ",flour_sack.scale.y," ",delivery_started," ",animal_clips.current_animation," ",animal_clips.current_animation_position)
 
 func _exit_tree() -> void:
 	for voice: AudioStreamPlayer3D in [answer,canal]:
@@ -214,3 +216,4 @@ func _exit_tree() -> void:
 			voice.stop()
 			voice.stream=null
 	super._exit_tree()
+

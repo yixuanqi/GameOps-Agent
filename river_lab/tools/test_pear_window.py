@@ -82,7 +82,13 @@ with game.log.open("w") as stream:
         use("AT_NEST")
         game.walk(1,18.4)
         look(-1.95)
-        time.sleep(1.4)
+        for _ in range(300):
+            frames = [row.split() for row in lines() if row.startswith("PEAR_RETURN ")]
+            if frames and frames[-1][-2]=="Graze" and 3.2 <= float(frames[-1][-1]) < 3.85:
+                break
+            time.sleep(.05)
+        else:
+            raise AssertionError("grass-nest grazing pose did not appear")
         photo("animal-fed")
         look(-math.pi/2)
         cart()
@@ -99,6 +105,9 @@ with game.log.open("w") as stream:
             time.sleep(.1)
             if game.trace() and not game.trace()[3] and fruit()=="AT_TREE":break
         assert not game.trace()[3] and fruit()=="AT_TREE"
+        game.walk(1,9)
+        use("AT_TREE")
+        assert game.trace()[3:5] == (False, True)
         game.walk(0,-8.35)
         tree()
         use("CARRIED")
@@ -116,6 +125,18 @@ with game.log.open("w") as stream:
         photo("cart-delivered")
         assert lines().count("PEAR_CHOICE ON_CART")==1
         print("PEAR_CART_RETURN PASS",flush=True)
+        look(-math.pi/2)
+        game.walk(1,9)
+        time.sleep(1.5)
+        after_reset = "\n".join(lines()).rsplit("MILL_WALK_READY",1)[-1].splitlines()
+        frames = [row.split() for row in after_reset if row.startswith("PEAR_RETURN ")]
+        assert len(frames) >= 4
+        assert all(abs(float(row[3])) < .0001 and float(row[4]) < .14 and row[5]=="false" for row in frames)
+        assert all(row[1:3] == ["52a49a","Graze"] for row in frames[-4:]), frames[-4:]
+        assert game.trace()[3:5] == (False, True) and fruit()=="ON_CART"
+        assert after_reset.count("PEAR_CHOICE ON_CART")==1
+        game.state_frame("pear-channel-cart-return.png")
+        print("PEAR_CHANNEL_ONLY_CART_RETURN PASS",flush=True)
     finally:
         proc.terminate()
         proc.wait(timeout=15)
