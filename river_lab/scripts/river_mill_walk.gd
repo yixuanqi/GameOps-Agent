@@ -9,8 +9,8 @@ const DECK:=0.80
 const CHANNEL := Vector2(-9.0, 9.0)
 var channel_repaired := false
 var channel_bed: Array[MeshInstance3D] = []
-var pond_frog: Node3D
-var frog_clips: AnimationPlayer
+var pond_resident: Node3D
+var resident_clips: AnimationPlayer
 var departure_logged := false
 var ready_frame := 0
 var input_ready_logged := false
@@ -149,6 +149,11 @@ func open_mill_gate()->bool:
 
 func _unhandled_input(event:InputEvent)->void:
 	if event is InputEventKey and event.pressed and not event.echo and scene_ok:
+		if event.physical_keycode == KEY_F9 and "--mill-trace" in OS.get_cmdline_user_args():
+			for child in get_children():
+				if child is CanvasLayer:
+					child.visible = not child.visible
+			return
 		if event.physical_keycode in [KEY_MINUS, KEY_EQUAL]:
 			mix_db = clampf(mix_db + (3.0 if event.physical_keycode == KEY_EQUAL else -3.0), -48.0, 0.0)
 			apply_volume()
@@ -162,10 +167,11 @@ func _unhandled_input(event:InputEvent)->void:
 				channel_repaired = true
 				for segment in channel_bed:
 					segment.material_override = mat(Color("#489b9c"))
-				var drink := Vector3(pool.position.x, pool.position.y + .5, pool.position.z)
-				var hop := create_tween()
-				hop.tween_property(pond_frog, "position", (pond_frog.position + drink) * .5 + Vector3.UP * .45, .25)
-				hop.tween_property(pond_frog, "position", drink, .25)
+				var edge := Vector3(-7.7, surface_y(-7.7, 9.85), 9.85)
+				resident_clips.play("Walk", .15)
+				var approach := create_tween()
+				approach.tween_property(pond_resident, "position", edge, 1.25)
+				approach.tween_callback(func(): resident_clips.play("Graze", .2))
 				pool.material_override = mat(Color("#52a49a"))
 				channel_plank.rotation.z = PI * .45
 				return
@@ -274,16 +280,15 @@ func make_pond() -> void:
 		var segment := box(self, Vector3(.43,.08,.35), Vector3(point.x,surface_y(point.x,point.y)+.07,point.y), "#9b7957")
 		channel_bed.append(segment)
 	channel_plank = box(self, Vector3(.18,.55,.85), Vector3(-8.50,bank+.26,8.65), "#ac794d")
-	# Reuse the existing source-rig fitting and palette, retaining only the noncombat visual.
-	var fitted := preload("res://scripts/imported_enemy.gd").new()
-	add_child(fitted)
-	fitted.setup("frog","pond_frog",Vector3(-7.6, surface_y(-7.6,10.15)+.49, 10.15))
-	pond_frog = fitted.visual
-	pond_frog.reparent(self, true)
-	frog_clips = fitted.clips
-	frog_clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
-	frog_clips.play("Enemy_Idle")
-	fitted.queue_free()
+	pond_resident = preload("res://assets/quaternius/pond_alpaca.glb").instantiate()
+	add_child(pond_resident)
+	pond_resident.position = Vector3(-7.35, surface_y(-7.35, 10.85), 10.85)
+	pond_resident.scale = Vector3.ONE * .255
+	pond_resident.rotation.y = -2.80
+	resident_clips = pond_resident.find_children("*","AnimationPlayer",true,false)[0]
+	for clip in ["Look","Walk","Graze"]:
+		resident_clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	resident_clips.play("Look")
 
 func mill_event(message: String) -> void:
 	print(message)

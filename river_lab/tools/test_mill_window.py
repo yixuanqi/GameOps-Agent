@@ -11,6 +11,12 @@ log = out / "mill.log"
 def key(*args):
     subprocess.run(["xdotool", *args], check=True)
 
+def state_frame(name):
+    key("key","F9")
+    time.sleep(.7)
+    capture(out/name)
+    key("key","F9")
+
 def trace():
     rows = [line.split() for line in log.read_text(errors="replace").splitlines() if line.startswith("MILL_TRACE ")]
     if not rows:
@@ -72,6 +78,7 @@ with log.open("w") as stream:
         assert not trace()[4]
         walk(0,-9,"wet")
         walk(1,9)
+        state_frame("mill-only.png")
         key("key","e")
         time.sleep(.5)
         assert trace()[3:5] == (True, True)
@@ -86,6 +93,8 @@ with log.open("w") as stream:
         key("key","e")
         time.sleep(1)
         assert trace()[3:5] == (False, True)
+        time.sleep(1.2)
+        state_frame("mill-channel-only.png")
         walk(1,5.3)
         walk(0,8,"wet")
         key("key","m")

@@ -25,6 +25,7 @@ jobs:
       - name: Import and export independent mill package
         run: |
           python river_lab/tools/acquire_assets.py
+          python river_lab/tools/acquire_pond_resident.py
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/river_mill_walk.tscn@' river_lab/project.godot
           sed -i '/^\[rendering\]/a gl_compatibility/driver.windows="opengl3_angle"' river_lab/project.godot
           printf '\n[debug]\nfile_logging/enable_file_logging.pc=true\n' >> river_lab/project.godot
@@ -40,11 +41,9 @@ jobs:
           path: /tmp/Riverbend/
       - name: Capture previous geometry from matched spawn camera
         run: |
-          git fetch --depth=1 origin 501b0af510ae4e3fc15dd133b43b34a3e26902f6
+          git fetch --depth=1 origin 5ac4572e23d5e1e1538bc7d21d5996ae37021f9f
           cp -a river_lab "$RUNNER_TEMP/mill-before"
           git show FETCH_HEAD:river_lab/scripts/river_mill_walk.gd > "$RUNNER_TEMP/mill-before/scripts/river_mill_walk.gd"
-          sed -i '/orbit_camera.yaw=-PI/a\	orbit_camera.pitch = .32' "$RUNNER_TEMP/mill-before/scripts/river_mill_walk.gd"
-          sed -i 's/lerpf(47.0,AIM_FOV/lerpf(60.0,AIM_FOV/' "$RUNNER_TEMP/mill-before/scripts/third_person_camera_rig.gd"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 800x450x24' bash -ec '
             "$GODOT_BIN" --path "$RUNNER_TEMP/mill-before" --resolution 800x450 --position 0,0 -- --mill-trace > /tmp/before.log 2>&1 &
             pid=$!
