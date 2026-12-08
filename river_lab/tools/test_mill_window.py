@@ -14,8 +14,8 @@ def trace():
     rows = [line.split() for line in log.read_text(errors="replace").splitlines() if line.startswith("MILL_TRACE ")]
     if not rows:
         return None
-    _, x, z, state, running, yaw = rows[-1]
-    return float(x), float(z), state, running == "true"
+    _, x, z, state, running, channel, yaw = rows[-1]
+    return float(x), float(z), state, running == "true", channel == "true"
 
 def walk(axis, target, expected=None):
     observed = set()
@@ -26,7 +26,7 @@ def walk(axis, target, expected=None):
     key("keydown", button)
     try:
         for _ in range(800):
-            x,z,state,running = trace()
+            x,z,state,running,channel = trace()
             observed.add(state)
             if sign * (target - (x,z)[axis]) < .15:
                 break
@@ -66,6 +66,28 @@ with log.open("w") as stream:
         walk(1,5.3)
         walk(0,8,"wet")
         assert trace()[3]
+        assert not trace()[4]
+        walk(0,-9,"wet")
+        walk(1,9)
+        key("key","e")
+        time.sleep(.5)
+        assert trace()[3:5] == (True, True)
+        key("key","r")
+        for _ in range(200):
+            time.sleep(.1)
+            if trace()[3:5] == (False, False):
+                break
+        assert trace()[3:5] == (False, False)
+        walk(1,9)
+        key("key","e")
+        time.sleep(.5)
+        assert trace()[3:5] == (False, True)
+        walk(1,5.3)
+        walk(0,8,"wet")
+        key("key","m")
+        key("key","e")
+        time.sleep(4)
+        assert trace()[3:5] == (True, True)
         print("MILL_WINDOW_ROUTES PASS",flush=True)
     finally:
         game.terminate()

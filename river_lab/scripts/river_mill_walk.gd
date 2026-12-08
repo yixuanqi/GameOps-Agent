@@ -6,6 +6,13 @@ const WET_Z:float=5.3
 const MILL:=Vector2(8.35,3.3)
 const HANDLE:=Vector2(8.0,5.25)
 const DECK:=0.80
+const CHANNEL := Vector2(-9.0, 9.0)
+var channel_repaired := false
+var pool: MeshInstance3D
+var channel_plank: MeshInstance3D
+var music_enabled := true
+var startup_time := 0.0
+var flow_sound: AudioStreamPlayer3D
 var mill_sound: AudioStreamPlayer3D
 var volume_label: Label
 var mix_db := -6.0
@@ -107,6 +114,9 @@ func _ready()->void:
 	super._ready()
 	if not scene_ok:return
 	make_bridge();make_mill()
+	var bank := surface_y(CHANNEL.x, CHANNEL.y)
+	pool = box(self, Vector3(1.2, .08, 1.6), Vector3(CHANNEL.x-1.0, bank+.04, CHANNEL.y), "#997551")
+	channel_plank = box(self, Vector3(.16, .50, .52), Vector3(CHANNEL.x-.5, bank+.24, CHANNEL.y), "#a2754e")
 	setup_sound()
 	orbit_camera.yaw=-PI*.50
 	battle_hud.hide()
@@ -121,7 +131,9 @@ func open_mill_gate()->bool:
 	if mill_running or hero.state!="land" or Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)>1.7:
 		return false
 	mill_running=true
-	mill_sound.play()
+	startup_time = 0.0
+	flow_sound.play()
+	sound_players[0].stop()
 	for pane:MeshInstance3D in lit_windows:pane.material_override=mat(Color("#f5bb62"))
 	lever.rotation.x=.28
 	return true
@@ -132,7 +144,16 @@ func _unhandled_input(event:InputEvent)->void:
 			mix_db = clampf(mix_db + (3.0 if event.physical_keycode == KEY_EQUAL else -3.0), -48.0, 0.0)
 			apply_volume()
 			return
+		if event.physical_keycode == KEY_M:
+			music_enabled = not music_enabled
+			apply_volume()
+			return
 		if event.physical_keycode==KEY_E:
+			if not channel_repaired and hero.state == "land" and Vector2(hero.position.x, hero.position.z).distance_to(CHANNEL) < 1.55:
+				channel_repaired = true
+				pool.material_override = mat(Color("#52a49a"))
+				channel_plank.rotation.z = PI * .45
+				return
 			open_mill_gate()
 			return
 		if event.physical_keycode==KEY_F1:
@@ -140,16 +161,27 @@ func _unhandled_input(event:InputEvent)->void:
 	super._unhandled_input(event)
 
 func update_mill(delta:float)->void:
-	if mill_running:wheel.rotate_x(delta*.84)
+	if mill_running:
+		var previous := startup_time
+		startup_time += delta
+		var speed := smoothstep(.35, 1.7, startup_time)
+		wheel.rotate_x(delta * .84 * speed)
+		mill_sound.pitch_scale = maxf(.25, speed)
+		if previous < .85 and startup_time >= .85:
+			mill_sound.play()
+		if previous < 3.0 and startup_time >= 3.0:
+			sound_players[0].play()
 
 func _physics_process(delta:float)->void:
 	super._physics_process(delta)
 	if not scene_ok:return
 	update_mill(delta)
 	if "--mill-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 5 == 0:
-		print("MILL_TRACE ", hero.position.x, " ", hero.position.z, " ", hero.state, " ", mill_running, " ", orbit_camera.view_yaw)
+		print("MILL_TRACE ", hero.position.x, " ", hero.position.z, " ", hero.state, " ", mill_running, " ", channel_repaired, " ", orbit_camera.view_yaw)
 	manual_hint.text="Riverbend  /  WASD move  /  R restart"
 	action_hint.text=""
+	if Vector2(hero.position.x,hero.position.z).distance_to(CHANNEL)<1.55:
+		action_hint.text = "Water fills the pond." if channel_repaired else "E  /  Clear the old channel"
 	if Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)<1.7:
 		action_hint.text="The wheel is turning again." if mill_running else "E  /  Open the mill sluice"
 
@@ -171,6 +203,12 @@ func setup_sound() -> void:
 			mill_sound = voice
 		else:
 			voice.play()
+	flow_sound = AudioStreamPlayer3D.new()
+	flow_sound.stream = sound_players[1].stream
+	flow_sound.position = wheel.position
+	flow_sound.unit_size = 3.5
+	add_child(flow_sound)
+	sound_players.append(flow_sound)
 	volume_label = Label.new()
 	volume_label.position = Vector2(26, 131)
 	manual_hint.get_parent().add_child(volume_label)
@@ -179,4 +217,12 @@ func setup_sound() -> void:
 func apply_volume() -> void:
 	for voice in sound_players:
 		voice.volume_db = -80.0 if mix_db <= -48.0 else mix_db
-	volume_label.text = "Volume  - / =   %s" % ("Muted" if mix_db <= -48.0 else "%d dB" % int(mix_db))
+	if not music_enabled:
+		sound_players[0].volume_db = -80
+	volume_label.text = ("M  Music %s     " % ("on" if music_enabled else "off")) + "Volume  - / =   %s" % ("Muted" if mix_db <= -48.0 else "%d dB" % int(mix_db))
+
+func _exit_tree() -> void:
+	for voice in sound_players:
+		voice.stop()
+		voice.stream = null
+	sound_players.clear()
