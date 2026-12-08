@@ -53,7 +53,7 @@ def align(a,b):
         axis=cross(a,(1,0,0) if abs(a[0])<.8 else (0,1,0))
         return (*qnorm(axis),0)
     return qnorm((*cross(a,b),1+d))
-def author_swim(doc,binary,legacy=False):
+def author_swim(doc,binary,legacy=False,extra=''):
     nodes=doc['nodes'];joints=set(doc['skins'][0]['joints'])
     parents={c:i for i,n in enumerate(nodes) for c in n.get('children',[])}
     norm=lambda s:re.sub('[^a-z0-9]','',s.lower())
@@ -100,6 +100,14 @@ def author_swim(doc,binary,legacy=False):
         # Target directions in upright source world space, left/right mirrored.
         upper=[(.94,-.17,.30),(.97,-.12,.20),(.91,-.37,.16),(.71,-.69,.14),(.86,-.35,.38),(.96,-.16,.20),(.94,-.17,.30)]
         lower=[(.29,.92,.24),(.88,.40,.21),(.76,-.60,.24),(.49,-.84,.20),(.55,.50,.67),(.48,.84,.24),(.29,.92,.24)]
+    if extra=='tread':
+        times=[0.,.24,.48,.72,.96,1.20]
+        upper=[(.88,-.32,.22),(.82,-.48,.27),(.72,-.62,.28),(.82,-.48,.27),(.92,-.25,.20),(.88,-.32,.22)]
+        lower=[(.68,-.54,.50),(.88,-.28,.36),(.82,-.25,.50),(.55,-.46,.69),(.62,-.50,.59),(.68,-.54,.50)]
+        thigh=[(.16,-.97,.14),(.30,-.87,.28),(.20,-.97,.09),(.15,-.90,-.32),(.26,-.93,-.10),(.16,-.97,.14)]
+        shin=[(.06,-.86,-.50),(.15,-.94,-.26),(.10,-.99,.02),(.10,-.88,.46),(.06,-.99,-.08),(.06,-.86,-.50)]
+    if extra in ('bow_aim','bow_release'):
+        times=[0.,.16,.36,.60] if extra=='bow_aim' else [0.,.10,.25,.40]
     values={i:[] for i in joints}
     for frame in range(len(times)):
         poses=dict(local)
@@ -114,10 +122,25 @@ def author_swim(doc,binary,legacy=False):
         for side,p in pair.items():
             sign=1 if rest(p['forearm'])[0][0]>rest(p['upperarm'])[0][0] else -1
             def side_target(v):return (sign*v[0],v[1],v[2])
-            aim(p['upperarm'],p['forearm'],side_target(upper[frame]))
-            aim(p['forearm'],p['hand'],side_target(lower[frame]))
-            aim(p['thigh'],p['shin'],side_target(thigh[frame]))
-            aim(p['shin'],p['foot'],side_target(shin[frame]))
+            if extra in ('bow_aim','bow_release'):
+                # Bow held ahead by left hand. Drawing hand stays outside helmet
+                # and below the face. Authored rig poses, not crossbow clips.
+                draw=([0.,.45,1.,1.] if extra=='bow_aim' else [1.,.82,.35,0.])[frame]
+                if side=='l':
+                    u=(.29,-.12,.95);v=(-.12,.02,.99)
+                else:
+                    u=(.36+.43*draw,-.33,.82-.34*draw)
+                    v=(-.25-.60*draw,.08,.96-.60*draw)
+                aim(p['upperarm'],p['forearm'],side_target(u))
+                aim(p['forearm'],p['hand'],side_target(v))
+                aim(p['thigh'],p['shin'],side_target((.12,-.99,.02)))
+                aim(p['shin'],p['foot'],side_target((.04,-.99,.02)))
+            else:
+                aim(p['upperarm'],p['forearm'],side_target(upper[frame]))
+                aim(p['forearm'],p['hand'],side_target(lower[frame]))
+                leg_frame=(frame+2)%(len(times)-1) if extra=='tread' and side=='r' and frame<len(times)-1 else (2 if extra=='tread' and side=='r' else frame)
+                aim(p['thigh'],p['shin'],side_target(thigh[leg_frame]))
+                aim(p['shin'],p['foot'],side_target(shin[leg_frame]))
         for i in sorted(joints):
             q=poses[i]
             if values[i] and dot(values[i][-1],q)<0:q=tuple(-x for x in q)
@@ -130,7 +153,7 @@ def author_swim(doc,binary,legacy=False):
         a={'bufferView':len(doc['bufferViews'])-1,'componentType':5126,'count':len(values),'type':kind}
         if n==1:a.update(min=[min(values)],max=[max(values)])
         doc['accessors'].append(a);return len(doc['accessors'])-1
-    t=accessor(times,'SCALAR',1);a={'name':'River_Swim_Legacy' if legacy else 'River_Swim_Authored','samplers':[],'channels':[]}
+    t=accessor(times,'SCALAR',1);a={'name':{'tread':'River_Tread_Authored','bow_aim':'River_Bow_Aim','bow_release':'River_Bow_Release'}.get(extra,'River_Swim_Legacy' if legacy else 'River_Swim_Authored'),'samplers':[],'channels':[]}
     animated=[]
     for i,frames in values.items():
         if max(1-abs(dot(frames[0],q)) for q in frames)>.001:animated.append(nodes[i].get('name'))
@@ -139,10 +162,10 @@ def author_swim(doc,binary,legacy=False):
         if 'translation' in nodes[i]:
             tr=tuple(nodes[i]['translation']);o=accessor([tr]*len(times),'VEC3',3);a['samplers'].append({'input':t,'output':o,'interpolation':'LINEAR'})
             a['channels'].append({'sampler':len(a['samplers'])-1,'target':{'node':i,'path':'translation'}})
-    assert len(animated)>=8,animated
+    assert len(animated)>=(1 if extra.startswith('bow') else 8),animated
     doc['animations'].append(a)
-    result={'clip':a['name'],'source':'V0.3 legacy authored poses for audit only' if legacy else 'original authored wide recovery stroke on same KayKit rig; not vendor motion capture','duration_s':times[-1],'key_times':times,'mapped_joints':{side:{k:nodes[i].get('name') for k,i in p.items()} for side,p in pair.items()},'animated_joint_names':animated}
-    (REPORT/('swim-legacy-authoring.json' if legacy else 'swim-authoring.json')).write_text(json.dumps(result,indent=2));print('SWIM_AUTHORED',json.dumps(result),flush=True)
+    result={'clip':a['name'],'source':('original authored '+extra+' poses on KayKit rig' if extra else ('V0.3 legacy authored poses for audit only' if legacy else 'original authored wide recovery stroke on same KayKit rig; not vendor motion capture')),'duration_s':times[-1],'key_times':times,'mapped_joints':{side:{k:nodes[i].get('name') for k,i in p.items()} for side,p in pair.items()},'animated_joint_names':animated}
+    (REPORT/((extra+'-authoring.json') if extra else ('swim-legacy-authoring.json' if legacy else 'swim-authoring.json'))).write_text(json.dumps(result,indent=2));print('SWIM_AUTHORED',json.dumps(result),flush=True)
 catalog={};manifest=[]
 nature_url='https://github.com/WaviestSun/atelier-packs/releases/download/packs-2/kenney_nature-kit.zip'
 nature_hash='fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d'
@@ -180,6 +203,7 @@ with tempfile.TemporaryDirectory() as tmp:
     isolate(d,b,REPORT/'equipment-split.json')
     author_swim(d,b,legacy=True)
     author_swim(d,b,legacy=False)
+    for extra in ('tread','bow_aim','bow_release'):author_swim(d,b,extra=extra)
     dst=OUT/'Knight_River.glb';save_glb(dst,d,b);catalog['hero']='res://assets/Knight_River.glb'
     manifest.append({'role':'hero','source':url,'revision':rev,'source_sha256':expected,'sha256':sha(dst),'triangles':triangles(d),'animations':[a['name'] for a in d['animations']],'license':'CC0-1.0','style':'lowpoly','path':catalog['hero'],'derivative':'original same-rig swim clip'})
 (OUT/'catalog.json').write_text(json.dumps(catalog,indent=2))
