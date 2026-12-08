@@ -74,9 +74,24 @@ try {
     [RiverInput]::keybd_event(87,17,2,[UIntPtr]::Zero)
     [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]87,[IntPtr](-1072627711)) | Out-Null
   }
+  # Native Windows mouse messages target the same HWND as the keyboard.
+  $point = (220 -shl 16) + 310
+  [RiverInput]::PostMessage($gameWindow,0x200,[UIntPtr]0,[IntPtr]$point) | Out-Null
+  Start-Sleep -Milliseconds 200
+  [RiverInput]::PostMessage($gameWindow,0x201,[UIntPtr]1,[IntPtr]$point) | Out-Null
+  try {
+    for ($i=1; $i -le 8; $i++) {
+      [RiverInput]::PostMessage($gameWindow,0x200,[UIntPtr]1,[IntPtr]($point + $i*18)) | Out-Null
+      Start-Sleep -Milliseconds 160
+    }
+    Wait-Log 'PEAR_NATIVE_MOUSE_ORBIT' 1
+  } finally {
+    [RiverInput]::PostMessage($gameWindow,0x202,[UIntPtr]0,[IntPtr]($point+144)) | Out-Null
+  }
   Press 82 19 500
   Wait-Log $spawn 3
   Write-Output 'WINDOWS_FRESH_LAUNCH_RESET_MOVE_RESET PASS'
+  Write-Output 'WINDOWS_NATIVE_MOUSE_ORBIT PASS'
 } finally {
   (Read-Log) | Set-Content mill-windows-input.log
   Get-Content $stdout -ErrorAction SilentlyContinue | Add-Content mill-windows-input.log

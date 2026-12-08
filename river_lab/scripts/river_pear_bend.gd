@@ -14,6 +14,7 @@ var answer: AudioStreamPlayer3D
 var canal: AudioStreamPlayer3D
 var answered := false
 var test_trace := false
+var mouse_verified := false
 
 func ground(p: Vector2) -> Vector3:
 	return Vector3(p.x, surface_y(p.x, p.y), p.y)
@@ -191,6 +192,9 @@ func apply_volume() -> void:
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
 	if not scene_ok or not is_instance_valid(answer): return
+	if OS.get_environment("RIVER_WINDOW_EVIDENCE")=="1" and not mouse_verified and orbit_camera.orbit_radians>.15 and absf(angle_difference(-PI*.5, orbit_camera.view_yaw))>.12:
+		mouse_verified=true
+		mill_event("PEAR_NATIVE_MOUSE_ORBIT yaw=%f" % orbit_camera.view_yaw)
 	var distance := Vector2(hero.position.x,hero.position.z).distance_to(TREE)
 	if distance > 6: answered=false
 	if not answered and distance < 3.1:

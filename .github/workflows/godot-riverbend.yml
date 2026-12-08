@@ -26,6 +26,9 @@ jobs:
           unzip -jo /tmp/templates.zip templates/windows_release_x86_64.exe -d ~/.local/share/godot/export_templates/4.5.2.stable
       - name: Import and export independent mill package
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          "$GODOT_BIN" --version | grep -F '4.5.2.stable'
           python river_lab/tools/acquire_assets.py
           python river_lab/tools/acquire_pond_resident.py
           python river_lab/tools/acquire_mill_neighbor.py
@@ -37,7 +40,10 @@ jobs:
           "$GODOT_BIN" --headless --path river_lab --export-release 'Windows Desktop' /tmp/Riverbend/Riverbend.exe
           cp -r river_lab/reports/licenses /tmp/Riverbend/
           cp river_lab/assets_mill/LICENSE.txt /tmp/Riverbend/licenses/MillAudio.txt
+          test -s /tmp/Riverbend/Riverbend.exe
           test -s /tmp/Riverbend/Riverbend.pck
+          echo "$GITHUB_SHA" > /tmp/Riverbend/revision.txt
+          (cd /tmp/Riverbend && sha256sum Riverbend.exe Riverbend.pck > checksums.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: Riverbend-Windows
@@ -105,14 +111,20 @@ jobs:
         shell: pwsh
         run: |
           $build = (Resolve-Path Riverbend).Path
-          $log = Join-Path $env:RUNNER_TEMP 'mill-windows.log'
+          if ((Get-Content (Join-Path $build 'revision.txt')).Trim() -ne $env:GITHUB_SHA) { throw 'Package revision mismatch' }
+          foreach ($row in Get-Content (Join-Path $build 'checksums.txt')) {
+            $hash,$name = $row -split '\s+',2
+            $path = Join-Path $build $name
+            if ((Get-Item $path).Length -le 0 -or (Get-FileHash $path -Algorithm SHA256).Hash -ne $hash) { throw "Package checksum mismatch $name" }
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'mill-windows.log' 
           $exe = Join-Path $build 'Riverbend.exe'
           $run = Start-Process -PassThru -WorkingDirectory $build -FilePath $exe -ArgumentList @('--headless','--quit-after','120','--log-file',$log)
           if (-not $run.WaitForExit(90000)) { $run.Kill(); throw 'Windows startup timed out' }
           Get-Content $log
           if (!(Select-String -Path $log -Pattern 'PEAR_BEND_READY manual=true') -or $run.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'MILL_WALK_READY manual=true') -or (Select-String -Path $log -Pattern 'ERROR:|SCRIPT ERROR|Failed loading resource')) { throw 'Packaged scene failed startup' }
 
-      - name: Exercise fresh no-argument window and restart with keyboard
+      - name: Exercise fresh no-argument window with native keyboard and mouse
         shell: pwsh
         run: ./river_lab/tools/test_mill_windows.ps1
       - uses: actions/upload-artifact@v4
