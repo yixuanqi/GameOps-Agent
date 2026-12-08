@@ -108,15 +108,15 @@ func setup(kind:String,id:String,start:Vector3)->void:
 	refresh_label();pose_clip="Enemy_Idle";source_ok=true
 	print("MATURE_RIG ",species," source=",source_info["model"]," bones=",rig.get_bone_count()," samples=",skin_vertices.size()," strike=",strike_vertices.size()," bounds=",posed_bounds)
 func refresh_label()->void:
-	label.visible=hp>0;label.text=("WATER SLIME" if species=="slime" else "RIVER FROG")+"  "+str(hp)+"/"+str(max_hp)
+	label.visible=hp>0;label.text=("WATER SLIME" if species=="slime" else ("LITTLE FOX" if species=="fox" else "RIVER FROG"))+"  "+str(hp)+"/"+str(max_hp)
 func begin_attack()->void:
 	super.begin_attack()
-	active_clip="Slime_Bounce" if species=="slime" else "Frog_Pounce"
+	active_clip="Slime_Bounce" if species=="slime" else ("Fox_Pounce" if species=="fox" else "Frog_Pounce")
 	if not attacks.is_empty():attacks[-1]["clip"]=active_clip
 func take_damage(amount:int,source:String,from_pos:Vector3)->Dictionary:
 	var r:=super.take_damage(amount,source,from_pos)
 	if not r.is_empty():
-		active_clip="Enemy_Death" if hp==0 else "Physical_Recoil"
+		active_clip="Enemy_Death" if hp==0 else ("Enemy_Hit_Left" if species=="fox" else "Physical_Recoil")
 		r["reaction"]=active_clip
 	return r
 func update_pose()->void:
@@ -127,6 +127,8 @@ func update_pose()->void:
 		desired="Enemy_Attack";speed=clips.get_animation(desired).length/attack_duration
 	elif state=="dead":
 		desired="Enemy_Death";speed=clips.get_animation(desired).length/.72
+	elif state=="hurt" and species=="fox" and clips.has_animation("Enemy_Hit_Left"):
+		desired="Enemy_Hit_Left";speed=clips.get_animation(desired).length/.30
 	elif state=="land" and move_blend>.08:desired="Enemy_Move"
 	if desired!=pose_clip:
 		clips.play(desired,.07 if desired=="Enemy_Attack" else .10)
