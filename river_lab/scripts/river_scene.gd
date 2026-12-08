@@ -86,12 +86,15 @@ func build_ground()->void:
 	var n:=MeshInstance3D.new();n.name="FacetedTerrain";n.mesh=st.commit()
 	var m:=StandardMaterial3D.new();m.vertex_color_use_as_albedo=true;m.roughness=1.0;m.metallic_specular=0.12
 	n.material_override=m;add_child(n);n.create_trimesh_collision()
+func has_playable_tile(x: float, z: float) -> bool:
+	return x >= -24.0 and x < 24.0 and z >= -24.0 and z < 24.0
+
 func build_distant()->void:
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for ix in range(40):
 		for iz in range(40):
 			var x:float=-80.0+ix*4.0;var z:float=-80.0+iz*4.0
-			if x>=-24.0 and x<24.0 and z>=-24.0 and z<24.0:continue
+			if has_playable_tile(x,z):continue
 			var pts:Array[Vector3]=[]
 			for p:Vector2 in [Vector2(x,z),Vector2(x+4,z),Vector2(x,z+4),Vector2(x+4,z+4)]:
 				var edge:=maxf(absf(p.x),absf(p.y))

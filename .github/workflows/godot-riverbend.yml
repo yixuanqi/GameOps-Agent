@@ -8,7 +8,7 @@ permissions:
 jobs:
   mill:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
       - name: Prepare runtime and capture tools
@@ -32,13 +32,14 @@ jobs:
           python river_lab/tools/acquire_assets.py
           python river_lab/tools/acquire_pond_resident.py
           python river_lab/tools/acquire_mill_neighbor.py
-          sed -i 's@res://scenes/river_playable.tscn@res://scenes/river_pear_bend.tscn@' river_lab/project.godot
+          sed -i 's@res://scenes/river_playable.tscn@res://scenes/upstream_shoal.tscn@' river_lab/project.godot
           sed -i '/^\[rendering\]/a gl_compatibility/driver.windows="opengl3_angle"' river_lab/project.godot
           printf '\n[debug]\nfile_logging/enable_file_logging.pc=true\n' >> river_lab/project.godot
           "$GODOT_BIN" --headless --path river_lab --editor --import
           mkdir -p /tmp/Riverbend
           "$GODOT_BIN" --headless --path river_lab --export-release 'Windows Desktop' /tmp/Riverbend/Riverbend.exe
           cp -r river_lab/reports/licenses /tmp/Riverbend/
+          cp river_lab/assets_mill/Shoal-Origin.txt /tmp/Riverbend/licenses/
           cp river_lab/assets_mill/LICENSE.txt /tmp/Riverbend/licenses/MillAudio.txt
           test -s /tmp/Riverbend/Riverbend.exe
           test -s /tmp/Riverbend/Riverbend.pck
@@ -52,7 +53,7 @@ jobs:
         run: |
           git fetch --depth=1 origin f3026837df69f0dce636191d9cba00e31de10ced
           cp -a river_lab "$RUNNER_TEMP/mill-before"
-          sed -i 's@res://scenes/river_pear_bend.tscn@res://scenes/river_mill_walk.tscn@' "$RUNNER_TEMP/mill-before/project.godot"
+          sed -i 's@res://scenes/upstream_shoal.tscn@res://scenes/river_mill_walk.tscn@' "$RUNNER_TEMP/mill-before/project.godot"
           git show FETCH_HEAD:river_lab/scripts/river_mill_walk.gd > "$RUNNER_TEMP/mill-before/scripts/river_mill_walk.gd"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 800x450x24' bash -ec '
             "$GODOT_BIN" --path "$RUNNER_TEMP/mill-before" --resolution 800x450 --position 0,0 -- --mill-trace > /tmp/before.log 2>&1 &
@@ -87,6 +88,23 @@ jobs:
             trap "kill -INT $recorder; wait $recorder || true" EXIT
             python river_lab/tools/test_pear_window.py
           '
+      - name: Walk upstream routes and record the fixed-position listening pair
+        run: |
+          export PULSE_SINK=mill LIBGL_ALWAYS_SOFTWARE=1
+          for route in swim white-stones sound; do
+            export route
+            xvfb-run -a -s '-screen 0 800x450x24' bash -ec '
+              ffmpeg -nostdin -y -loglevel error -thread_queue_size 512 -f x11grab -video_size 800x450 -framerate 15 -i "$DISPLAY" -thread_queue_size 512 -f pulse -i mill.monitor -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac river_lab/reports/shoal-$route.mkv &
+              recorder=$!
+              trap "kill -INT $recorder; wait $recorder || true" EXIT
+              python river_lab/tools/test_shoal_window.py "$route"
+            '
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Shoal-window-and-sound
+          path: river_lab/reports/shoal*
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -122,7 +140,7 @@ jobs:
           $run = Start-Process -PassThru -WorkingDirectory $build -FilePath $exe -ArgumentList @('--headless','--quit-after','120','--log-file',$log)
           if (-not $run.WaitForExit(90000)) { $run.Kill(); throw 'Windows startup timed out' }
           Get-Content $log
-          if (!(Select-String -Path $log -Pattern 'PEAR_BEND_READY manual=true') -or $run.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'MILL_WALK_READY manual=true') -or (Select-String -Path $log -Pattern 'ERROR:|SCRIPT ERROR|Failed loading resource')) { throw 'Packaged scene failed startup' }
+          if (!(Select-String -Path $log -Pattern 'SHOAL_READY') -or !(Select-String -Path $log -Pattern 'PEAR_BEND_READY manual=true') -or $run.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'MILL_WALK_READY manual=true') -or (Select-String -Path $log -Pattern 'ERROR:|SCRIPT ERROR|Failed loading resource')) { throw 'Packaged scene failed startup' }
 
       - name: Exercise fresh no-argument window with native keyboard and mouse
         shell: pwsh

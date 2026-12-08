@@ -1,0 +1,1 @@
+Twin-window shoal. Original River Lab procedural terrain, rock, trough, footbridge and audio synthesis authored for this project. No third-party samples or new external meshes. The adjacent river, characters and vegetation retain their existing bundled licenses.

@@ -1,0 +1,224 @@
+extends "res://scripts/river_pear_bend.gd"
+
+const ShoalHero = preload("res://scripts/shoal_hero.gd")
+const ShoalSound = preload("res://scripts/shoal_sound.gd")
+const FORD := 29.0
+const WALK := 37.0
+const TROUGH := Vector2(8.4, 32.8)
+var local_water: MeshInstance3D
+var local_area: Area3D
+var drained := false
+var trough: Node3D
+var stream_ends: Array[MeshInstance3D] = []
+var soundtrack: Node3D
+var tilt := 0.0
+var last_end := 0
+var motif_count := 0
+
+func create_player_actor() -> Actor:
+	return ShoalHero.new()
+
+func place(role: String, x: float, z: float, height: float, angle: float, variation: int) -> void:
+	if z >= 21.7 and absf(x+8.3) < 2.0:
+		return
+	super.place(role,x,z,height,angle,variation)
+
+func has_playable_tile(x: float, z: float) -> bool:
+	return super.has_playable_tile(x,z) or (z >= 24 and z < 44 and x >= -16 and x < 16)
+
+func h(x: float, z: float) -> float:
+	if z <= 24:
+		return super.h(x,z)
+	var bend := 1.5*sin((z-24)*.33)
+	var shelf := super.h(x-bend,z)
+	var rim := maxf(smoothstep(12.5,16.0,absf(x)),smoothstep(40.,44.,z))
+	return shelf + rim*5.8*smoothstep(24.,26.,z)
+
+func surface_y(x: float, z: float) -> float:
+	if z <= 24:
+		return super.surface_y(x,z)
+	var a := floorf(x)
+	var b := floorf(z)
+	var u := x-a
+	var v := z-b
+	if u+v <= 1.:
+		return h(a,b)+(h(a+1,b)-h(a,b))*u+(h(a,b+1)-h(a,b))*v
+	return h(a+1,b+1)+(h(a,b+1)-h(a+1,b+1))*(1-u)+(h(a+1,b)-h(a+1,b+1))*(1-v)
+
+func shoal_level(z: float) -> float:
+	return -1.58*smoothstep(24.,28.,z) if channel_repaired else 0.
+
+func shoal_depth(p: Vector3) -> float:
+	return maxf(0.,shoal_level(p.z)-surface_y(p.x,p.z))
+
+func support_name(actor: Node3D) -> String:
+	if not actor.is_on_floor():
+		return "-"
+	var ray := PhysicsRayQueryParameters3D.create(actor.position,actor.position-Vector3.UP*1.03,1,[actor.get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return str(hit.collider.get_meta("shoal_support","-")) if not hit.is_empty() else "-"
+
+func dry_shoal_support(actor: Node3D) -> bool:
+	var support := support_name(actor)
+	return support=="walk" or (support=="stone" and channel_repaired)
+
+func water_overlaps(body: Node3D) -> bool:
+	return super.water_overlaps(body) or (is_instance_valid(local_area) and local_area.overlaps_body(body))
+
+func make_bank() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-16,16):
+		for z in range(24,44):
+			var a := Vector3(x,h(x,z),z)
+			var b := Vector3(x+1,h(x+1,z),z)
+			var c := Vector3(x,h(x,z+1),z+1)
+			var d := Vector3(x+1,h(x+1,z+1),z+1)
+			var color := land_color(x+.5,z+.5)
+			if absf(absf(x+.5)-8.3)<1.35 or absf(z+.5-FORD)<1.25:
+				color=color.lerp(Color("#c4ac80"),.66)
+			triangle(st,a,b,c,color)
+			triangle(st,b,d,c,color.lightened(.025))
+	st.generate_normals()
+	var bank := MeshInstance3D.new()
+	bank.mesh=st.commit()
+	bank.material_override=get_node("FacetedTerrain").material_override
+	add_child(bank)
+	bank.create_trimesh_collision()
+	local_water=MeshInstance3D.new()
+	add_child(local_water)
+	local_water.material_override=get_node("HandPaintedWater").material_override
+	local_water.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	refresh_water()
+	local_area=Area3D.new()
+	local_area.collision_layer=0
+	local_area.collision_mask=1
+	add_child(local_area)
+	var shape := BoxShape3D.new()
+	shape.size=Vector3(17,4,20)
+	var detector := CollisionShape3D.new()
+	detector.shape=shape
+	detector.position=Vector3(0,-1,34)
+	local_area.add_child(detector)
+
+func refresh_water() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z in range(24,44):
+		for x in range(-9,9):
+			for p: Vector2 in [Vector2(x,z),Vector2(x+1,z),Vector2(x,z+1),Vector2(x+1,z),Vector2(x+1,z+1),Vector2(x,z+1)]:
+				var level := shoal_level(p.y)
+				st.set_normal(Vector3.UP)
+				st.set_uv2(Vector2(level-h(p.x,p.y),0))
+				st.add_vertex(Vector3(p.x,level,p.y))
+	local_water.mesh=st.commit()
+	drained=channel_repaired
+
+func stone_y(x: float) -> float:
+	return maxf(-1.32, .80-(7.4-absf(x))*.47)
+
+func make_crossings() -> void:
+	for i in range(20):
+		var x := -7.6+i*.8
+		var a := stone_y(x-.4)
+		var b := stone_y(x+.4)
+		var angle := atan2(b-a,.8)
+		var size := Vector3(Vector2(.8,b-a).length()+.015,.25,1.55)
+		var center := Vector3(x,(a+b)*.5-.125/cos(angle),FORD)
+		var body := solid_box(size,center)
+		body.rotation.z=angle
+		body.set_meta("shoal_support","stone")
+		var stone := box(self,size-Vector3(.018,0,.04),center,"#e6d8ac" if i%3 else "#d8d1ad")
+		stone.rotation.z=angle
+	for i in range(36):
+		var x := -7.875+.45*i
+		box(self,Vector3(.44,.16,1.65),Vector3(x,.76,WALK),"#a98159" if i%4 else "#c39b70")
+	var deck := solid_box(Vector3(16.2,.16,1.65),Vector3(0,.76,WALK))
+	deck.set_meta("shoal_support","walk")
+	for sign_z: float in [-1.,1.]:
+		box(self,Vector3(15.7,.09,.1),Vector3(0,1.39,WALK+sign_z*.87),"#8c694a")
+		for x in [-7,-4,-1,2,5,7]:
+			var bottom := surface_y(x,WALK)
+			box(self,Vector3(.17,1.45-bottom,.17),Vector3(x,(1.45+bottom)*.5,WALK+sign_z*.87),"#896949")
+
+func make_rock() -> void:
+	# Two joined irregular stone rings, open through their full thickness.
+	for side: int in [-1,1]:
+		var cx := 3.0+1.35*side
+		for i in range(11):
+			var t := TAU*i/11
+			var part := oval(self,Vector3(cx+1.52*cos(t),1.94+2.10*sin(t),34.1+.18*sin(t*3+side)),Vector3(1.25,1.55,1.68),"#d9d7bd" if i%3 else "#bfbfa9")
+			part.rotation.z=t
+	for side: int in [-1,1]:
+		for i in range(4):
+			var x := side*(5.2+.6*i)
+			var z := FORD+1.22+.13*i
+			oval(self,ground(Vector2(x,z))+Vector3.UP*.07,Vector3(.62,.33,.48),"#d5c9a6")
+
+func water_spout(pos: Vector3, size: Vector3) -> MeshInstance3D:
+	return oval(self,pos,size,"#77c2bb")
+
+func make_trough() -> void:
+	var base := ground(TROUGH)
+	oval(self,base+Vector3.UP*.12,Vector3(.85,.38,.62),"#817b67")
+	trough=Node3D.new()
+	add_child(trough)
+	trough.position=base+Vector3.UP*.23
+	box(trough,Vector3(3.25,.12,.56),Vector3.ZERO,"#98704c")
+	for z: float in [-.29,.29]:
+		box(trough,Vector3(3.25,.18,.085),Vector3(0,.08,z),"#b18656")
+	box(trough,Vector3(3.0,.025,.23),Vector3(0,.079,0),"#74b9b0")
+	for side: int in [-1,1]:
+		var p := ground(TROUGH+Vector2(side*1.85,0))
+		if side<0:
+			oval(self,p+Vector3.UP*.07,Vector3(.83,.28,.77),"#a7a58f")
+			oval(self,p+Vector3.UP*.185,Vector3(.53,.055,.47),"#5b9698")
+		else:
+			var tube := TorusMesh.new()
+			tube.inner_radius=.21
+			tube.outer_radius=.37
+			var log_end := MeshInstance3D.new()
+			log_end.mesh=tube
+			log_end.material_override=mat(Color("#886344"))
+			add_child(log_end)
+			log_end.position=p+Vector3.UP*.18
+			oval(self,p+Vector3.UP*.12,Vector3(.4,.09,.4),"#504a3c")
+		var jet := water_spout(p+Vector3(-side*.13,.29,0),Vector3(.08,.43,.09))
+		jet.rotation.z=-side*.43
+		jet.hide()
+		stream_ends.append(jet)
+
+func _ready() -> void:
+	super._ready()
+	if not scene_ok: return
+	make_bank()
+	make_crossings()
+	make_rock()
+	make_trough()
+	soundtrack=ShoalSound.new()
+	add_child(soundtrack)
+	soundtrack.position=ground(TROUGH)
+	print("SHOAL_READY")
+
+func _physics_process(delta: float) -> void:
+	super._physics_process(delta)
+	if not is_instance_valid(trough): return
+	if drained!=channel_repaired: refresh_water()
+	var p := Vector2(hero.position.x,hero.position.z)
+	var offset := p-TROUGH
+	var end := 0
+	if hero.is_on_floor() and absf(offset.y)<.65 and absf(offset.x)>.54 and absf(offset.x)<1.65:
+		end=1 if offset.x>0 else -1
+	tilt=move_toward(tilt,-end*.14,delta*.65)
+	trough.rotation.z=tilt
+	stream_ends[0].visible=tilt>.055
+	stream_ends[1].visible=tilt<-.055
+	var upstream := smoothstep(22.,28.,p.y)
+	sound_players[0].volume_db=mix_db-50*upstream if music_enabled and mix_db> -48 else -80
+	if motif_count==0 and p.y>24.7:
+		motif_count+=1
+		if music_enabled and audio_enabled: soundtrack.motif.play()
+	soundtrack.mix(music_enabled,mix_db,offset.length(),end,audio_enabled)
+	last_end=end
+	if test_trace and Engine.get_physics_frames()%10==0:
+		print("SHOAL ",hero.position.x," ",hero.position.z," ",hero.state," ",support_name(hero)," ",end," ",tilt," ",motif_count," ",channel_repaired," ",mill_running," ",music_enabled)

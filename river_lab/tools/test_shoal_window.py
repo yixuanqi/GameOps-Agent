@@ -1,0 +1,113 @@
+"""Drive normal Godot window input. Read collision and animation state after movement."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import test_mill_window as game
+
+route = sys.argv[1]
+game.log = game.out / ("shoal-" + route + ".log")
+
+def rows():
+    return [line.split() for line in game.log.read_text(errors="replace").splitlines()
+            if line.startswith("SHOAL ")]
+
+def expect(condition, message, timeout=7):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        if condition():
+            return
+        time.sleep(.1)
+    raise AssertionError((message, rows()[-3:]))
+
+def frame(name):
+    game.capture(game.out / ("shoal-" + route + "-" + name + ".png"))
+
+def turn(target):
+    import math
+    for _ in range(8):
+        yaw = float([l for l in game.log.read_text().splitlines() if l.startswith("MILL_TRACE ")][-1].split()[-1])
+        diff = (target-yaw+math.pi)%(2*math.pi)-math.pi
+        if abs(diff)<.035:
+            return
+        game.key("mousemove","400","225")
+        game.key("mousedown","1")
+        game.key("mousemove_relative","--",str(round(-diff/.005)),"0")
+        time.sleep(.3)
+        game.key("mouseup","1")
+        time.sleep(.65)
+    raise AssertionError(("camera turn", target))
+
+def cross(z, x, kind):
+    game.walk(1,z)
+    first=len(rows())
+    game.walk(0,x)
+    middle=[r for r in rows()[first:] if abs(float(r[1]))<2.5]
+    assert len(middle)>=2, middle
+    if kind=="swim":
+        assert any(r[3]=="swim" for r in middle), middle
+        assert any(r[3]=="wade" for r in rows()[first:]), rows()[first:]
+    else:
+        assert all(r[3]=="land" and r[4]==kind for r in middle), middle
+    expect(lambda: rows()[-1][3]=="land", "exit onto bank")
+    print("CROSS", kind, x, flush=True)
+
+def foot(end):
+    game.walk(0,8.4+end*1.12)
+    expect(lambda: int(rows()[-1][5])==end and abs(float(rows()[-1][6])+end*.14)<.008,"tilt or level")
+    time.sleep(1.5)
+    frame({-1:"stone-cup",0:"center",1:"hollow-log"}[end])
+
+with game.log.open("w") as output:
+    proc=subprocess.Popen([os.environ["GODOT_BIN"],"--path",str(game.root),"--resolution","800x450","--position","0,0","--","--mill-trace"],stdout=output,stderr=subprocess.STDOUT)
+    try:
+        expect(lambda: rows() and game.trace(),"normal spawn",80)
+        assert abs(game.trace()[0]+9.1)<.3 and abs(game.trace()[1]-5.3)<.3
+        opened=route=="white-stones"
+        if opened:
+            game.walk(1,9)
+            game.key("key","e")
+            expect(lambda: game.trace()[3:5]==(False,True),"only canal repaired")
+        game.walk(1,12)
+        turn(-2.75)
+        frame("bridge-view")
+        turn(-1.5708)
+        game.walk(0,-8.5)
+        if route=="sound":
+            game.walk(1,24.9)
+            time.sleep(3)
+            game.walk(1,29)
+            game.walk(0,8.4)
+            game.walk(1,32.8)
+            foot(1)
+            time.sleep(5)
+            frame("listen-A")
+            game.key("key","m")
+            expect(lambda: rows()[-1][10]=="false","music off")
+            time.sleep(5)
+            frame("listen-B")
+            print("SHOAL_FIXED_M_LISTEN PASS",flush=True)
+        else:
+            cross(37 if opened else 29,8.3,"walk" if opened else "swim")
+            game.walk(1,32.8)
+            foot(-1)
+            foot(1)
+            foot(0)
+            game.walk(1,34.2)
+            expect(lambda: rows()[-1][5]=="0","release")
+            assert rows()[-1][7]=="1"
+            cross(29 if opened else 37,-8.5,"stone" if opened else "walk")
+            turn(-.48)
+            frame("return-mill")
+            turn(-1.5708)
+            game.walk(1,9)
+            assert game.trace()[3:5]==(False,opened)
+            if opened:
+                state=[s for s in game.log.read_text().splitlines() if s.startswith("PEAR_RETURN ")][-1].split()
+                assert state[1:3]==["52a49a","Graze"] and abs(float(state[3]))<.0001, state
+            game.walk(1,5.3)
+            print("SHOAL_ROUTE",route,"PASS",flush=True)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=15)
