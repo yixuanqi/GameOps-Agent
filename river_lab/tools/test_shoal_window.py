@@ -53,6 +53,10 @@ def cross(z, x, kind):
     expect(lambda: rows()[-1][3]=="land", "exit onto bank")
     print("CROSS", kind, x, flush=True)
 
+def listen(label):
+    path = game.out / ("shoal-listen-" + label + ".wav")
+    subprocess.run(["ffmpeg","-nostdin","-y","-v","error","-f","pulse","-i","mill.monitor","-t","5","-c:a","pcm_s16le",str(path)],check=True)
+
 def foot(end):
     game.walk(0,8.4+end*1.12)
     expect(lambda: int(rows()[-1][5])==end and abs(float(rows()[-1][6])+end*.14)<.008,"tilt or level")
@@ -81,11 +85,11 @@ with game.log.open("w") as output:
             game.walk(0,8.4)
             game.walk(1,32.8)
             foot(1)
-            time.sleep(5)
+            listen("A")
             frame("listen-A")
             game.key("key","m")
             expect(lambda: rows()[-1][10]=="false","music off")
-            time.sleep(5)
+            listen("B")
             frame("listen-B")
             print("SHOAL_FIXED_M_LISTEN PASS",flush=True)
         else:
@@ -111,3 +115,4 @@ with game.log.open("w") as output:
     finally:
         proc.terminate()
         proc.wait(timeout=15)
+        assert 'SCRIPT ERROR:' not in game.log.read_text(errors='replace')

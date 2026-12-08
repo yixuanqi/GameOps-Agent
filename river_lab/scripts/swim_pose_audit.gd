@@ -144,7 +144,7 @@ func scan_all()->bool:
 	scan_result={"legacy":legacy,"candidate":candidate,"inventory":inventory,"method":"actual distal forearm/hand skin vertices (>=50% distal bone weight) vs 90% head+helmet local ellipsoid; upperarm/shoulder reported separately due adjacent armor, not exact triangle intersections"}
 	anim.stop();sk.reset_bone_poses()
 	return bool(legacy.get("valid",false)) and bool(candidate.get("valid",false)) and int(candidate.get("penetration_frames",1))==0
-func shore_probe(direction:Vector2)->Dictionary:
+func shore_probe(direction:Vector2, local_bank:Node3D=null)->Dictionary:
 	var p:=poses()
 	var shift:=Vector3(direction.x,0,direction.y)*0.32
 	var result:Dictionary={}
@@ -155,8 +155,13 @@ func shore_probe(direction:Vector2)->Dictionary:
 		for i in range(0,vertices.size(),stride):
 			var pt:=point(vertices[i],p)
 			var d:=Water.depth(pt.x,pt.z);var ground:=Water.surface(pt.x,pt.z)
+			var predicted := Water.depth(pt.x+shift.x,pt.z+shift.z)
+			if local_bank!=null:
+				d=local_bank.shoal_depth(pt)
+				ground=local_bank.surface_y(pt.x,pt.z)
+				predicted=local_bank.shoal_depth(pt+shift)
 			minimum=minf(minimum,d)
-			ahead=minf(ahead,Water.depth(pt.x+shift.x,pt.z+shift.z))
+			ahead=minf(ahead,predicted)
 			min_gap=minf(min_gap,pt.y-ground)
 			if d<=Water.DRY_DEPTH:dry+=1
 			n+=1

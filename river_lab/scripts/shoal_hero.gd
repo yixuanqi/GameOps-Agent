@@ -14,7 +14,10 @@ func read_water() -> void:
 func shore_approach(dir: Vector2) -> bool:
 	if position.z <= 24.0:
 		return super.shore_approach(dir)
-	return depth_m < .74 and forward_depth < depth_m
+	shore_pose=swim_audit.shore_probe(dir,world)
+	var head: Dictionary=shore_pose["head"]
+	var torso: Dictionary=shore_pose["torso"]
+	return minf(head.minimum_depth,torso.minimum_depth)<.32 or (forward_depth<depth_m and minf(head.predicted_depth,torso.predicted_depth)<.30)
 
 func swim_target_height(floor_y: float, dir: Vector2) -> float:
 	if position.z <= 24.0:

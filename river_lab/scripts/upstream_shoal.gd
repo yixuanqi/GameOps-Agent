@@ -115,7 +115,7 @@ func refresh_water() -> void:
 	drained=channel_repaired
 
 func stone_y(x: float) -> float:
-	return maxf(-1.32, .80-(7.4-absf(x))*.47)
+	return clampf(.72-(7.4-absf(x))*.47,-1.32,.72)
 
 func make_crossings() -> void:
 	for i in range(20):
@@ -135,6 +135,14 @@ func make_crossings() -> void:
 		box(self,Vector3(.44,.16,1.65),Vector3(x,.76,WALK),"#a98159" if i%4 else "#c39b70")
 	var deck := solid_box(Vector3(16.2,.16,1.65),Vector3(0,.76,WALK))
 	deck.set_meta("shoal_support","walk")
+	for side: int in [-1,1]:
+		var pitch := -side*atan2(.58,2.2)
+		var ramp_size := Vector3(Vector2(2.2,.58).length(),.14,1.65)
+		var ramp_center := Vector3(side*9.17,.48,WALK)
+		var ramp := solid_box(ramp_size,ramp_center)
+		ramp.rotation.z=pitch
+		ramp.set_meta("shoal_support","walk")
+		box(self,ramp_size,ramp_center,"#ad8964").rotation.z=pitch
 	for sign_z: float in [-1.,1.]:
 		box(self,Vector3(15.7,.09,.1),Vector3(0,1.39,WALK+sign_z*.87),"#8c694a")
 		for x in [-7,-4,-1,2,5,7]:
@@ -149,6 +157,8 @@ func make_rock() -> void:
 			var t := TAU*i/11
 			var part := oval(self,Vector3(cx+1.52*cos(t),1.94+2.10*sin(t),34.1+.18*sin(t*3+side)),Vector3(1.25,1.55,1.68),"#d9d7bd" if i%3 else "#bfbfa9")
 			part.rotation.z=t
+			part.create_convex_collision()
+		oval(self,Vector3(cx,-1.5,34.1),Vector3(3.4,3.4,1.95),"#aaa894")
 	for side: int in [-1,1]:
 		for i in range(4):
 			var x := side*(5.2+.6*i)
