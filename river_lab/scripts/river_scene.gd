@@ -358,7 +358,8 @@ func update_camera(delta:float)->void:
 	var offset:=Vector3(-4.8,3.25,6.9)
 	if phase=="intro":offset=Vector3(-4.5,3.5,6.7)
 	if player.state.begins_with("attack"):offset=Vector3(-3.9,2.65,5.6)
-	if wet:offset=Vector3(-4.0,2.95,5.6);focus=p+Vector3(0,0.18,-0.25)
+	if wet:offset=Vector3(-2.9,1.9,4.1);focus=p+Vector3(0,0.18,-0.15)
+	if player.state=="shore_exit":offset=Vector3(-2.9,1.95,4.1);focus=p+Vector3(0,0.24,0)
 	if player.state=="wade":offset=Vector3(-3.8,2.65,5.2);focus=p+Vector3(0,0.3,0)
 	var wanted:=p+offset
 	wanted.y=maxf(wanted.y,surface_y(wanted.x,wanted.z)+1.1)
@@ -417,6 +418,9 @@ func _physics_process(delta:float)->void:
 				if phase_time>3.1:change_phase("exit")
 			"exit":
 				axis=Vector2(travel_sign,0)
+				if player.state=="shore_exit":
+					if player.state_time>0.025:request_capture("07a-shore-exit-start")
+					if player.state_time>0.10:request_capture("07aa-shore-exit-upright")
 				if player.state=="wade" and player.state_time>0.08:request_capture("07b-wade-exit")
 				if player.exited_water and player.is_on_floor() and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>6.45:
 					change_phase("done");axis=Vector2.ZERO
@@ -456,17 +460,28 @@ func finish_demo()->void:
 		"exit":player.exited_water and player.state=="land" and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>6.4,
 		"placement":prop_count>=35 and contact_max<0.12 and overlaps==0,
 		"style":catalog.size()==7,
-		"capture":capture_path=="" or capture_count==15,
+		"capture":capture_path=="" or capture_count==17,
 		"depth_geometry":bool(depth_report["pass"]),
 		"wade_transition":player.wade_seen and player.swim_entries==1 and player.swim_exits==1 and player.max_wade_pitch<0.12,
 		"dry_swim_frames":player.max_dry_swim_frames==0,
-		"motion_geometry":player.audit.sword.size()>=12 and player.audit.live_frames>15
+		"motion_geometry":player.audit.sword.size()>=12 and player.audit.live_frames>15,
+		"swim_pose_geometry":player.swim_audit.live_samples>60 and player.swim_audit.live_bad==0,
+		"shore_envelope":player.shore_hazard_frames==0 and player.shore_dry_geometry_frames==0,
+		"shore_transition":player.shore_exit_count==1
 	}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
 	if "--force-red" in OS.get_cmdline_user_args():checks["deliberate_failure"]=false;ok=false
 	var report:Dictionary={"checks":checks,"phases":phase_log,"props":prop_count,"rejected":rejected,"contact_max":contact_max,"overlaps":overlaps,"attack_drift":player.attack_drift,"jump_peak":player.jump_peak,"swim_distance":player.swim_distance,"swim_bone_motion":player.swim_bone_motion,"captures":capture_count,"elapsed_simulation_s":total_time,"swim_source":"original same-rig authored keyframes"}
 	report["shore_trace_samples"]=player.shore_trace.size()
+	report["swim_pose_samples"]=player.swim_audit.live_samples
+	report["swim_pose_penetration_frames"]=player.swim_audit.live_bad
+	report["swim_pose_min_clearance_m"]=player.swim_audit.live_min
+	report["shore_hazard_frames"]=player.shore_hazard_frames
+	report["shore_dry_geometry_frames"]=player.shore_dry_geometry_frames
+	report["shore_exit_count"]=player.shore_exit_count
+	report["shore_exit_reason"]=player.exit_reason
+	report["shore_exit_max_dry_fraction"]=player.max_exit_dry_fraction
 	report["shore_max_dry_swim_frames"]=player.max_dry_swim_frames
 	report["swim_entries"]=player.swim_entries;report["swim_exits"]=player.swim_exits
 	report["max_wade_pitch_rad"]=player.max_wade_pitch
@@ -483,7 +498,7 @@ func finish_demo()->void:
 		var f:=FileAccess.open(args[idx+1],FileAccess.WRITE)
 		if f!=null:f.store_string(JSON.stringify(report,"  "))
 		var stem:String=args[idx+1].get_basename()
-		for item:Array in [["-depth.json",depth_report],["-shore.json",player.shore_trace],["-motion.json",motion]]:
+		for item:Array in [["-depth.json",depth_report],["-shore.json",player.shore_trace],["-motion.json",motion],["-swim-pose.json",player.swim_audit.report()]]:
 			var details:=FileAccess.open(stem+str(item[0]),FileAccess.WRITE)
 			if details!=null:details.store_string(JSON.stringify(item[1],"  "))
 	get_tree().quit(0 if ok else 1)
