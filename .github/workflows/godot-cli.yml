@@ -1,0 +1,147 @@
+name: Godot CLI real engine spike
+on:
+  push:
+    branches: ['spike/godot-3d-feasibility']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-real-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install X11 software rendering
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1 mesa-utils
+      - name: Download official engine and record environment
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p reports/runtime
+          curl --fail --location --retry 2 --max-time 180 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          sha256sum "$RUNNER_TEMP/godot.zip" | tee reports/runtime/engine-sha256.txt
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version | tee reports/runtime/version.log
+          grep -q '^4.5.2.stable' reports/runtime/version.log
+          "$godot" --help > reports/runtime/help.log
+          uname -a > reports/runtime/host.log
+          git rev-parse HEAD >> reports/runtime/host.log
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a glxinfo -B >> reports/runtime/host.log
+      - name: Generate real GLB and import
+        run: |
+          set -euo pipefail
+          python tools/make_fixture.py | tee reports/runtime/fixture.log
+          timeout 120 "$GODOT_BIN" --headless --path "$PWD" --editor --import 2>&1 | tee reports/runtime/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' reports/runtime/import.log
+      - name: Deliberate Red and Green regression
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 60 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/run_tests.gd -- --force-red > reports/runtime/red.log 2>&1
+          code=$?
+          set -e
+          cat reports/runtime/red.log
+          echo "RED_EXIT=$code" | tee reports/runtime/exit-codes.log
+          test "$code" -eq 1
+          grep -q 'TEST_SUMMARY total=10 failed=1' reports/runtime/red.log
+          timeout 60 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/run_tests.gd 2>&1 | tee reports/runtime/green.log
+          grep -q 'TEST_SUMMARY total=9 failed=0' reports/runtime/green.log
+          echo GREEN_EXIT=0 >> reports/runtime/exit-codes.log
+      - name: Real X11 window and OS input capture
+        run: timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' bash tools/capture.sh "$GODOT_BIN"
+      - name: Preserve actual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-cli-evidence
+          path: reports/runtime/
+          if-no-files-found: warn
+  valley-real-scene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install software-rendering support
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libgl1
+      - name: Acquire real licensed models
+        run: |
+          set -euo pipefail
+          mkdir -p reports/valley
+          python tools/acquire_valley_assets.py 2>&1 | tee reports/valley/acquire.log
+          python tools/make_fixture.py
+      - name: Download Godot and import all assets
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --max-time 180 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version
+          timeout 180 "$godot" --headless --path "$PWD" --editor --import 2>&1 | tee reports/valley/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' reports/valley/import.log
+      - name: Real terrain collision and model regression
+        run: |
+          set -euo pipefail
+          timeout 120 "$GODOT_BIN" --headless --path "$PWD" res://scenes/valley.tscn -- --valley-test 2>&1 | tee reports/valley/test.log
+          grep -q 'PASS=true' reports/valley/test.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/valley/test.log
+      - name: Render real valley viewpoints
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 150 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path "$PWD" --rendering-method gl_compatibility --audio-driver Dummy res://scenes/valley.tscn -- --valley-capture "$PWD/reports/valley" 2>&1 | tee reports/valley/render.log
+          test "$(find reports/valley -name '*.png' | wc -l)" -eq 4
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/valley/render.log
+      - name: Preserve model license, inventory, logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: valley-v0-evidence
+          path: reports/valley/
+          if-no-files-found: warn
+          retention-days: 14
+  windows-release:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download matched official editor and templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable'
+          $engineZip = Join-Path $env:RUNNER_TEMP 'godot-win.zip'
+          $templateZip = Join-Path $env:RUNNER_TEMP 'templates.tpz'
+          curl.exe -fL --retry 2 --max-time 180 "$base/Godot_v4.5.2-stable_win64.exe.zip" -o $engineZip
+          if ($LASTEXITCODE -ne 0) { throw 'engine download failed' }
+          curl.exe -fL --retry 2 --max-time 240 "$base/Godot_v4.5.2-stable_export_templates.tpz" -o $templateZip
+          if ($LASTEXITCODE -ne 0) { throw 'template download failed' }
+          New-Item -ItemType Directory -Force reports/windows | Out-Null
+          Get-FileHash $engineZip,$templateZip -Algorithm SHA256 | Format-List | Out-File reports/windows/download-sha256.log
+          $engineDir = Join-Path $env:RUNNER_TEMP 'godot-win'
+          Expand-Archive $engineZip $engineDir
+          $engine = Join-Path $engineDir 'Godot_v4.5.2-stable_win64_console.exe'
+          if (!(Test-Path $engine)) { throw 'console binary missing' }
+          "GODOT_BIN=$engine" >> $env:GITHUB_ENV
+          $extract = Join-Path $env:RUNNER_TEMP 'templates-extract'
+          python -m zipfile -e $templateZip $extract
+          if ($LASTEXITCODE -ne 0) { throw 'template extraction failed' }
+          $target = Join-Path $env:APPDATA 'Godot/export_templates/4.5.2.stable'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item "$extract/templates/*" $target -Recurse -Force
+          if (!(Test-Path "$target/windows_release_x86_64.exe")) { throw 'release template missing' }
+          Get-ChildItem $target | Select-Object Name,Length | Out-File reports/windows/templates.log
+          git rev-parse HEAD | Out-File reports/windows/commit.log
+      - name: Export and launch independent Windows package
+        run: python tools/windows_release.py
+      - name: Upload Windows release and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-windows-release
+          path: reports/windows/
+          if-no-files-found: warn
+          retention-days: 14

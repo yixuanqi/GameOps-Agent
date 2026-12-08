@@ -1,7 +1,7 @@
-runtime/
-__pycache__/
-.pytest_cache/
-*.pyc
-.env
+.godot/
+assets/survey_beacon.glb
+reports/runtime/
 
-.venv/
+assets/vendor/
+reports/valley/
+reports/windows/

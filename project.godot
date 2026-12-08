@@ -1,0 +1,16 @@
+config_version=5
+[application]
+config/name="G0 CLI Spike"
+run/main_scene="res://scenes/cli_lab.tscn"
+config/features=PackedStringArray("4.5", "GL Compatibility")
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+[input]
+move_right={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":68)]}
+move_left={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":65)]}
+move_forward={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":87)]}
+move_back={"deadzone":0.2,"events":[Object(InputEventKey,"physical_keycode":83)]}
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

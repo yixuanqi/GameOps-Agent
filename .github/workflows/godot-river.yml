@@ -1,0 +1,145 @@
+name: Lowpoly River Lab
+on:
+  push:
+    branches: ['spike/godot-3d-feasibility']
+    paths:
+      - 'river_lab/**'
+      - '.github/workflows/godot-river.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  river-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download locked Godot and parse scripts
+        run: |
+          set -euxo pipefail
+          mkdir -p river_lab/reports
+          git rev-parse HEAD > river_lab/reports/commit.log
+          curl -fL --retry 2 --max-time 150 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          sha256sum "$RUNNER_TEMP/godot.zip" > river_lab/reports/engine-sha256.log
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/engine"
+          godot="$RUNNER_TEMP/engine/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version | tee river_lab/reports/version.log
+          grep -q '^4.5.2.stable' river_lab/reports/version.log
+          "$godot" --headless --path river_lab --check-only --script res://scripts/river_scene.gd 2>&1 | tee river_lab/reports/parse.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/parse.log
+      - name: Real water-boundary regression (V0.2 Red and corrected Green)
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/water_contract_tests.gd -- --legacy-policy > river_lab/reports/water-legacy-red.log 2>&1
+          code=$?
+          set -e
+          cat river_lab/reports/water-legacy-red.log
+          test "$code" -eq 1
+          grep -E 'WATER_RULE_SUMMARY total=12 failed=[1-9]' river_lab/reports/water-legacy-red.log
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/water_contract_tests.gd 2>&1 | tee river_lab/reports/water-green.log
+          grep -q 'WATER_RULE_SUMMARY total=12 failed=0' river_lab/reports/water-green.log
+      - name: Acquire locked lowpoly models and author real swim animation
+        run: |
+          set -euo pipefail
+          python river_lab/tools/acquire_assets.py 2>&1 | tee river_lab/reports/acquire.log
+      - name: Import real GLB assets
+        run: |
+          set -euo pipefail
+          timeout 180 "$GODOT_BIN" --headless --path river_lab --editor --import 2>&1 | tee river_lab/reports/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' river_lab/reports/import.log
+      - name: Replay genuine physics and skeleton (Green and deliberate Red)
+        run: |
+          set -euo pipefail
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --report "$PWD/river_lab/reports/test.json" 2>&1 | tee river_lab/reports/test.log
+          grep -q 'PASS=true' river_lab/reports/test.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/test.log
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --reverse --report "$PWD/river_lab/reports/reverse.json" 2>&1 | tee river_lab/reports/reverse.log
+          grep -q 'PASS=true' river_lab/reports/reverse.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/reverse.log
+          set +e
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --legacy-shore --legacy-swim --report "$PWD/river_lab/reports/legacy-swim.json" > river_lab/reports/legacy-swim.log 2>&1
+          code=$?
+          set -e
+          cat river_lab/reports/legacy-swim.log
+          test "$code" -eq 1
+          python -c "import json; p=json.load(open('river_lab/reports/legacy-swim.json')); assert p['shore_hazard_frames']>0 or p['swim_pose_penetration_frames']>0 or p['shore_dry_geometry_frames']>0, p"
+          set +e
+          timeout 60 "$GODOT_BIN" --headless --path river_lab -- --verify --force-red --report "$PWD/river_lab/reports/red.json" > river_lab/reports/red.log 2>&1
+          code=$?
+          set -e
+          cat river_lab/reports/red.log
+          test "$code" -eq 1
+          grep -q 'PASS=false' river_lab/reports/red.log
+      - name: Render actual sequence and record movie
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libgl1 ffmpeg
+          mkdir -p river_lab/reports/captures
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --write-movie "$RUNNER_TEMP/river.avi" --fixed-fps 30 -- --capture "$PWD/river_lab/reports/captures" --report "$PWD/river_lab/reports/render-result.json" 2>&1 | tee river_lab/reports/render.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/render.log
+          grep -q 'PASS=true' river_lab/reports/render.log
+          test "$(find river_lab/reports/captures -name '*.png' | wc -l)" -eq 17
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/river.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/river-demo.mp4
+          ffprobe -v error -show_format -show_streams -of json river_lab/reports/river-demo.mp4 > river_lab/reports/movie-info.json
+      - name: Mandatory independent evidence quality gate
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python river_lab/tools/review_quality.py river_lab/reports 2>&1 | tee river_lab/reports/quality-gates.log
+          grep -q 'QUALITY_REVIEW True' river_lab/reports/quality-gates.log
+      - name: Preserve real original evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-real-evidence
+          path: river_lab/reports/
+          if-no-files-found: warn
+          retention-days: 14
+  river-windows:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download matched Windows runtime and export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force river_lab/reports | Out-Null
+          $base='https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable'
+          $eng=Join-Path $env:RUNNER_TEMP 'engine.zip'
+          $tpl=Join-Path $env:RUNNER_TEMP 'templates.tpz'
+          curl.exe -fL --retry 2 --max-time 180 "$base/Godot_v4.5.2-stable_win64.exe.zip" -o $eng
+          if ($LASTEXITCODE -ne 0) {throw 'engine download'}
+          curl.exe -fL --retry 2 --max-time 240 "$base/Godot_v4.5.2-stable_export_templates.tpz" -o $tpl
+          if ($LASTEXITCODE -ne 0) {throw 'template download'}
+          Get-FileHash $eng,$tpl -Algorithm SHA256 | Format-List | Out-File river_lab/reports/download-hashes.log
+          $dir=Join-Path $env:RUNNER_TEMP 'godot'
+          Expand-Archive $eng $dir
+          $exe=Join-Path $dir 'Godot_v4.5.2-stable_win64_console.exe'
+          if (!(Test-Path $exe)) {throw 'console binary missing'}
+          "GODOT_BIN=$exe" >> $env:GITHUB_ENV
+          $extract=Join-Path $env:RUNNER_TEMP 'tpl'
+          python -m zipfile -e $tpl $extract
+          if ($LASTEXITCODE -ne 0) {throw 'template extraction'}
+          $target=Join-Path $env:APPDATA 'Godot/export_templates/4.5.2.stable'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item "$extract/templates/*" $target -Recurse -Force
+          if (!(Test-Path "$target/windows_release_x86_64.exe")) {throw 'template missing'}
+      - name: Build and smoke-test exact independent release
+        run: python river_lab/tools/windows_build.py
+      - name: Preserve Windows package and smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-windows-release
+          path: river_lab/reports/
+          if-no-files-found: warn
+          retention-days: 14

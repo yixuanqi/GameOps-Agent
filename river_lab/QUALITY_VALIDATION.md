@@ -1,0 +1,20 @@
+# River Quality Pass V0.3 — observed validation
+Date: 2026-12-08
+Tested scene/asset commit: a5b5c218633207e06a83a29d41bc9e29a4548a98
+Run 48001448369: Linux and Windows completed SUCCESS. Raw evidence: https://github.com/yixuanqi/GameOps-Agent/actions/runs/48001448369/artifacts/16141633077 . Windows package/smoke: https://github.com/yixuanqi/GameOps-Agent/actions/runs/48001448369/artifacts/16141707468 .
+
+## Red/Green and fixes
+- Prior incomplete scene update was a tool syntax error, not a Godot engine failure. Recovered source, retained V0.2 tested commit.
+- Run 48001205321: V0.2 water predicate reproduced 4 actual failed counterexamples; corrected policy 12/12 pass. New scene initially failed motion geometry validity: measured all source gear variants together; actual source inventory has 3 swords and 4 shields. The audit correctly rejected stationary combined geometry (extent 2.34 m, motion 0). Kept logs; selected only original 1H_Sword (300 tris), removed unused gear mesh references; resolve actual bone attachment pose rather than stale child transform. Run 48001448369 passed. This is not a claim that all original variants were visibly stacked in V0.2.
+- Selected horizontal slice and stab from 4 original candidates, 291 isolated pose times at 60Hz, 180 actual sword vertex samples per pose, 164 live attack frames per replay. Min selected proxy clearance 0.11079 m; zero severe sampled sword-proxy overlaps, zero root drift. Proxy volumes do not certify exact mesh intersections, cloth, fingers or general animation quality.
+
+## Water and full replay
+- Identical signed depth interpolation in terrain, render and physics; 1025 actual collider rays per scene (41 along-stream x25 across-stream), zero missed rays, 91 shallow samples, center min depth 2.57010m, forward/reverse jump zone 2.61448/2.68552m, max numerical height-vs-collider discrepancy 0.00004943m. This is internal geometry agreement, not physical measurement accuracy.
+- Forward swim 8.53279m, reverse 9.32158m. One swim entry/exit per run. Forward: 421 shore frames; reverse 454; render 421; total 1296 samples across 3 actual runs. On forward path swim -> wade at depth 0.74691m (anticipatory/support condition), wade -> land depth 0.04481m grounded. Reverse 0.65059m and 0.04534m grounded. Max consecutive shallow swim frames 0/3/0 (<=50ms). Dry-swim frames 0; wade pitch 0; equipment hidden during swimming/wading and restored on land. Stable surface-swim head bone not submerged on these routes; no full mesh/sole-contact claim.
+- 15 distinct actual viewport PNGs, 12.5s 1280x720 at fixed 30 fps Godot movie (not a performance benchmark). Visual review: continuous depth gradient, foam, flowing brush marks; substantially less geometric water than V0.2; still simple bank silhouette, repetitive lines, small actor and prototype breaststroke. Human art/motion approval PENDING REVIEW.
+- Independent tools/review_quality.py was executed against raw run artifact: 29/29 machine gates pass; image diagnostics 0 high-clip/low-saturation alerts, max ROI white clip 0.046875%. Script added to mandatory CI in 3f6ac8c; integrated run 48002182113 pending at initial report. No histogram substitutes for visual acceptance.
+
+## Windows and limitations
+- Actual isolated Windows EXE exported and smoke tested headless successfully; no claim of graphical Windows runtime or target GPU performance for this revision. No editor dependency in export. All source assets locked and legal CC0, original authored same-rig swim clip. Equipment hiding is a technical stow approximation, not animation.
+- Still NOT RUN: actual human visual approval, triangle-level full body self-intersection, precise foot/sole IK, wade-only/oblique/repeated/reentry manual stress paths, separate full-scale map/rig extension and target RTX 5060 profiling. Do not freeze art or promise zero clipping on every future model.
+- Candidate functional and reusable machine-gate baseline PASS on tested scope. See QUALITY_CONTRACT.md and AGENTS.md before future map or rig additions.

@@ -1,0 +1,3 @@
+# CLI workflow
+CI downloads pinned official engine ZIP, verifies version, records help, generates original GLB, imports, runs intentional failure and passing assertions, captures via actual X11 keyboard input. See workflow artifact. Any test or capture failure fails CI. Windows export and GPU benchmarks not yet included.
+Windows candidate: export_presets.cfg and tools/windows_release.py run on windows-2022; package smoke uses actual exported EXE from isolated directory, with graphical attempt separately reported. Verify result.json and logs; no GPU claim. Public repo: only public-safe code/original fixtures and no private design documents.
