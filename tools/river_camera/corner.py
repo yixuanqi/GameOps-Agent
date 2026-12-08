@@ -41,7 +41,7 @@ def keys(wanted):
 
 def rows():
     with (out/"trace.csv").open() as f:
-        return [r for r in csv.reader(f) if len(r)==15]
+        return [r for r in csv.reader(f) if len(r)==16]
 
 def last(): return rows()[-1]
 
@@ -79,15 +79,15 @@ def turn(goal):
     x.XSync(display,0)
     try:
         for _ in range(60):
-            err=math.remainder(goal-float(last()[2]),math.tau)
+            err=math.remainder(goal-float(last()[15]),math.tau)
             if abs(err)<.045: break
             xt.XTestFakeRelativeMotionEvent(display,max(-50,min(50,round(-err/.008))),0,0)
             x.XSync(display,0)
             # XSync only acknowledges X11. Wait for Godot to sample the drag
             # before using its yaw to calculate the next mouse movement.
-            sent_yaw=float(last()[2])
+            sent_yaw=goal-err
             deadline=time.monotonic()+3
-            while time.monotonic()<deadline and abs(float(last()[2])-sent_yaw)<.0001:
+            while time.monotonic()<deadline and abs(float(last()[15])-sent_yaw)<.0001:
                 time.sleep(.035)
             observed=last()[0]
             while time.monotonic()<deadline and last()[0]==observed:
@@ -95,7 +95,9 @@ def turn(goal):
     finally:
         xt.XTestFakeButtonEvent(display,1,0,0)
         x.XSync(display,0)
-    time.sleep(.45)
+    deadline=time.monotonic()+8
+    while time.monotonic()<deadline and abs(math.remainder(float(last()[15])-float(last()[2]),math.tau))>.005:
+        time.sleep(.05)
     assert abs(math.remainder(goal-float(last()[2]),math.tau))<.14,last()
 
 try:

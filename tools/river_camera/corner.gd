@@ -61,7 +61,7 @@ func sample():
 		tree_peak=height
 		saving_tree=true
 		call_deferred("save_tree_frame")
-	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z,turn_degrees]))
+	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z,turn_degrees,world.orbit_camera.yaw]))
 	stream.flush()
 	if not saved and FileAccess.file_exists(obs_dir+"/inspect"):
 		saved=true
