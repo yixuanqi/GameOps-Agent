@@ -1,3 +1,7 @@
 .godot/
 assets/survey_beacon.glb
 reports/runtime/
+
+assets/vendor/
+reports/valley/
+reports/windows/

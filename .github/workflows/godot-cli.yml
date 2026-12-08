@@ -59,6 +59,50 @@ jobs:
           name: godot-cli-evidence
           path: reports/runtime/
           if-no-files-found: warn
+  valley-real-scene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install software-rendering support
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libgl1
+      - name: Acquire real licensed models
+        run: |
+          set -euo pipefail
+          mkdir -p reports/valley
+          python tools/acquire_valley_assets.py 2>&1 | tee reports/valley/acquire.log
+          python tools/make_fixture.py
+      - name: Download Godot and import all assets
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --max-time 180 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version
+          timeout 180 "$godot" --headless --path "$PWD" --editor --import 2>&1 | tee reports/valley/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' reports/valley/import.log
+      - name: Real terrain collision and model regression
+        run: |
+          set -euo pipefail
+          timeout 120 "$GODOT_BIN" --headless --path "$PWD" res://scenes/valley.tscn -- --valley-test 2>&1 | tee reports/valley/test.log
+          grep -q 'PASS=true' reports/valley/test.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/valley/test.log
+      - name: Render real valley viewpoints
+        run: |
+          set -euo pipefail
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 150 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path "$PWD" --rendering-method gl_compatibility --audio-driver Dummy res://scenes/valley.tscn -- --valley-capture "$PWD/reports/valley" 2>&1 | tee reports/valley/render.log
+          test "$(find reports/valley -name '*.png' | wc -l)" -eq 4
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/valley/render.log
+      - name: Preserve model license, inventory, logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: valley-v0-evidence
+          path: reports/valley/
+          if-no-files-found: warn
+          retention-days: 14
   windows-release:
     runs-on: windows-2022
     timeout-minutes: 12
