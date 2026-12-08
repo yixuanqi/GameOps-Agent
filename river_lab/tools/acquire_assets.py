@@ -53,7 +53,7 @@ def align(a,b):
         axis=cross(a,(1,0,0) if abs(a[0])<.8 else (0,1,0))
         return (*qnorm(axis),0)
     return qnorm((*cross(a,b),1+d))
-def author_swim(doc,binary):
+def author_swim(doc,binary,legacy=False):
     nodes=doc['nodes'];joints=set(doc['skins'][0]['joints'])
     parents={c:i for i,n in enumerate(nodes) for c in n.get('children',[])}
     norm=lambda s:re.sub('[^a-z0-9]','',s.lower())
@@ -95,6 +95,11 @@ def author_swim(doc,binary):
     lower=[(.16,.98,.06),(.78,.62,.12),(.52,-.70,.35),(.32,.30,.88),(.26,.87,.40),(.22,.97,.15),(.16,.98,.06)]
     thigh=[(.08,-.99,.02),(.10,-.98,.08),(.18,-.91,.25),(.34,-.89,.17),(.14,-.98,-.06),(.09,-.99,.03),(.08,-.99,.02)]
     shin=[(.07,-.99,.01),(.10,-.98,-.10),(.25,-.55,-.78),(.52,-.82,.14),(.13,-.98,.05),(.07,-.99,.02),(.07,-.99,.01)]
+    if not legacy:
+        # Open recovery lanes around this rig's oversized helmet, not across the face.
+        # Target directions in upright source world space, left/right mirrored.
+        upper=[(.70,.68,.24),(.92,.35,.18),(.94,-.12,.21),(.78,-.60,.15),(.79,-.34,.44),(.86,.45,.28),(.70,.68,.24)]
+        lower=[(.60,.72,.32),(.95,.27,.22),(.83,-.51,.22),(.56,-.79,.24),(.65,.40,.62),(.72,.60,.34),(.60,.72,.32)]
     values={i:[] for i in joints}
     for frame in range(len(times)):
         poses=dict(local)
@@ -125,7 +130,7 @@ def author_swim(doc,binary):
         a={'bufferView':len(doc['bufferViews'])-1,'componentType':5126,'count':len(values),'type':kind}
         if n==1:a.update(min=[min(values)],max=[max(values)])
         doc['accessors'].append(a);return len(doc['accessors'])-1
-    t=accessor(times,'SCALAR',1);a={'name':'River_Swim_Authored','samplers':[],'channels':[]}
+    t=accessor(times,'SCALAR',1);a={'name':'River_Swim_Legacy' if legacy else 'River_Swim_Authored','samplers':[],'channels':[]}
     animated=[]
     for i,frames in values.items():
         if max(1-abs(dot(frames[0],q)) for q in frames)>.001:animated.append(nodes[i].get('name'))
@@ -136,8 +141,8 @@ def author_swim(doc,binary):
             a['channels'].append({'sampler':len(a['samplers'])-1,'target':{'node':i,'path':'translation'}})
     assert len(animated)>=8,animated
     doc['animations'].append(a)
-    result={'clip':a['name'],'source':'original authored key poses on KayKit source skeleton; not vendor motion capture','duration_s':times[-1],'key_times':times,'mapped_joints':{side:{k:nodes[i].get('name') for k,i in p.items()} for side,p in pair.items()},'animated_joint_names':animated}
-    (REPORT/'swim-authoring.json').write_text(json.dumps(result,indent=2));print('SWIM_AUTHORED',json.dumps(result),flush=True)
+    result={'clip':a['name'],'source':'V0.3 legacy authored poses for audit only' if legacy else 'original authored wide recovery stroke on same KayKit rig; not vendor motion capture','duration_s':times[-1],'key_times':times,'mapped_joints':{side:{k:nodes[i].get('name') for k,i in p.items()} for side,p in pair.items()},'animated_joint_names':animated}
+    (REPORT/('swim-legacy-authoring.json' if legacy else 'swim-authoring.json')).write_text(json.dumps(result,indent=2));print('SWIM_AUTHORED',json.dumps(result),flush=True)
 catalog={};manifest=[]
 nature_url='https://github.com/WaviestSun/atelier-packs/releases/download/packs-2/kenney_nature-kit.zip'
 nature_hash='fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d'
@@ -173,7 +178,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert all(n in [a['name'] for a in d['animations']] for n in required)
     assert all(not x.get('uri') or x['uri'].startswith('data:') for x in d.get('buffers',[])+d.get('images',[])), 'unexpected external dependencies'
     isolate(d,b,REPORT/'equipment-split.json')
-    author_swim(d,b)
+    author_swim(d,b,legacy=True)
+    author_swim(d,b,legacy=False)
     dst=OUT/'Knight_River.glb';save_glb(dst,d,b);catalog['hero']='res://assets/Knight_River.glb'
     manifest.append({'role':'hero','source':url,'revision':rev,'source_sha256':expected,'sha256':sha(dst),'triangles':triangles(d),'animations':[a['name'] for a in d['animations']],'license':'CC0-1.0','style':'lowpoly','path':catalog['hero'],'derivative':'original same-rig swim clip'})
 (OUT/'catalog.json').write_text(json.dumps(catalog,indent=2))
