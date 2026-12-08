@@ -67,7 +67,7 @@ func take_damage(amount:int,source:String)->Dictionary:
 		collision_layer=0;collision_mask=1
 		death_finished=false
 	else:
-		transition("hurt");reaction_clip="Hit_A" if hits_received%2==1 else "Hit_B"
+		transition("hurt");state_time=0.0;reaction_clip="Hit_A" if hits_received%2==1 else "Hit_B"
 		play_clip(reaction_clip,0.06)
 		recovery_length=anim.get_animation(reaction_clip).length
 	refresh_nameplate()
