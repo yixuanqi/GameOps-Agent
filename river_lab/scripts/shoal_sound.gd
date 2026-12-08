@@ -41,9 +41,9 @@ func _ready() -> void:
 	motif.position=Vector3(-14,1,-6)
 	motif.unit_size=5
 	drops.stream=sound("drop",2.49,true)
-	drops.position=Vector3(-1.8,.3,0)
+	drops.position=Vector3(0,.3,-1.8)
 	hollow.stream=sound("wood",2.62,true)
-	hollow.position=Vector3(1.8,.25,0)
+	hollow.position=Vector3(0,.25,1.8)
 	for voice in [drops,hollow]:
 		voice.unit_size=3
 		voice.volume_db=-80

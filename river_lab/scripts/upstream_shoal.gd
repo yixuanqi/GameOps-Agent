@@ -12,7 +12,6 @@ var trough: Node3D
 var stream_ends: Array[MeshInstance3D] = []
 var soundtrack: Node3D
 var tilt := 0.0
-var last_end := 0
 var motif_count := 0
 
 func create_player_actor() -> Actor:
@@ -32,7 +31,9 @@ func h(x: float, z: float) -> float:
 	var bend := 1.5*sin((z-24)*.33)
 	var shelf := super.h(x-bend,z)
 	var rim := maxf(smoothstep(12.5,16.0,absf(x)),smoothstep(40.,44.,z))
-	return shelf + rim*5.8*smoothstep(24.,26.,z)
+	var ridge := 4.+13.*pow(absf(sin(x*.087+z*.056)*cos(z*.105)),1.3)+4.*cos(x*.05-z*.12)
+	var boundary := lerpf(super.h(clampf(x,-24,24),24),ridge,smoothstep(24.,45.,maxf(absf(x),absf(z))))
+	return lerpf(shelf,boundary,rim)
 
 func surface_y(x: float, z: float) -> float:
 	if z <= 24:
@@ -152,10 +153,10 @@ func make_crossings() -> void:
 func make_rock() -> void:
 	# Two joined irregular stone rings, open through their full thickness.
 	for side: int in [-1,1]:
-		var cx := 3.0+1.35*side
+		var cx := 3.0+1.55*side
 		for i in range(11):
 			var t := TAU*i/11
-			var part := oval(self,Vector3(cx+1.52*cos(t),1.94+2.10*sin(t),34.1+.18*sin(t*3+side)),Vector3(1.25,1.55,1.68),"#d9d7bd" if i%3 else "#bfbfa9")
+			var part := oval(self,Vector3(cx+1.68*cos(t),2.50+2.59*sin(t),34.1+.18*sin(t*3+side)),Vector3(1.52,1.72,1.78),"#d9d7bd" if i%3 else "#bfbfa9")
 			part.rotation.z=t
 			part.create_convex_collision()
 		oval(self,Vector3(cx,-1.5,34.1),Vector3(3.4,3.4,1.95),"#aaa894")
@@ -174,12 +175,13 @@ func make_trough() -> void:
 	trough=Node3D.new()
 	add_child(trough)
 	trough.position=base+Vector3.UP*.23
+	trough.rotation.y=-PI*.5
 	box(trough,Vector3(3.25,.12,.56),Vector3.ZERO,"#98704c")
 	for z: float in [-.29,.29]:
 		box(trough,Vector3(3.25,.18,.085),Vector3(0,.08,z),"#b18656")
 	box(trough,Vector3(3.0,.025,.23),Vector3(0,.079,0),"#74b9b0")
 	for side: int in [-1,1]:
-		var p := ground(TROUGH+Vector2(side*1.85,0))
+		var p := ground(TROUGH+Vector2(0,side*1.85))
 		if side<0:
 			oval(self,p+Vector3.UP*.07,Vector3(.83,.28,.77),"#a7a58f")
 			oval(self,p+Vector3.UP*.185,Vector3(.53,.055,.47),"#5b9698")
@@ -193,8 +195,8 @@ func make_trough() -> void:
 			add_child(log_end)
 			log_end.position=p+Vector3.UP*.18
 			oval(self,p+Vector3.UP*.12,Vector3(.4,.09,.4),"#504a3c")
-		var jet := water_spout(p+Vector3(-side*.13,.29,0),Vector3(.08,.43,.09))
-		jet.rotation.z=-side*.43
+		var jet := water_spout(p+Vector3(0,.29,-side*.13),Vector3(.08,.43,.09))
+		jet.rotation.x=side*.43
 		jet.hide()
 		stream_ends.append(jet)
 
@@ -217,10 +219,10 @@ func _physics_process(delta: float) -> void:
 	var p := Vector2(hero.position.x,hero.position.z)
 	var offset := p-TROUGH
 	var end := 0
-	if hero.is_on_floor() and absf(offset.y)<.65 and absf(offset.x)>.54 and absf(offset.x)<1.65:
-		end=1 if offset.x>0 else -1
+	if hero.is_on_floor() and absf(offset.x)<.78 and absf(offset.y)>.54 and absf(offset.y)<1.65:
+		end=1 if offset.y>0 else -1
 	tilt=move_toward(tilt,-end*.14,delta*.65)
-	trough.rotation.z=tilt
+	trough.basis=Basis(Vector3.UP,-PI*.5)*Basis(Vector3.BACK,tilt)
 	stream_ends[0].visible=tilt>.055
 	stream_ends[1].visible=tilt<-.055
 	var upstream := smoothstep(22.,28.,p.y)
@@ -229,6 +231,5 @@ func _physics_process(delta: float) -> void:
 		motif_count+=1
 		if music_enabled and audio_enabled: soundtrack.motif.play()
 	soundtrack.mix(music_enabled,mix_db,offset.length(),end,audio_enabled)
-	last_end=end
 	if test_trace and Engine.get_physics_frames()%10==0:
 		print("SHOAL ",hero.position.x," ",hero.position.z," ",hero.state," ",support_name(hero)," ",end," ",tilt," ",motif_count," ",channel_repaired," ",mill_running," ",music_enabled)

@@ -46,7 +46,7 @@ def turn(target):
     raise AssertionError(("camera turn", target))
 
 def cross(z, x, kind):
-    game.walk(1,z)
+    settle_axis(1,z)
     first=len(rows())
     game.walk(0,x)
     middle=[r for r in rows()[first:] if abs(float(r[1]))<2.5]
@@ -63,8 +63,25 @@ def listen(label):
     path = game.out / ("shoal-listen-" + label + ".wav")
     subprocess.run(["ffmpeg","-nostdin","-y","-v","error","-f","pulse","-i","mill.monitor","-t","5","-c:a","pcm_s16le",str(path)],check=True)
 
+def settle_axis(axis, target):
+    game.walk(axis,target)
+    time.sleep(.35)
+    for _ in range(15):
+        actual=float(rows()[-1][axis+1])
+        if abs(actual-target)<.22:
+            return
+        positive,negative=(("w","s"),("d","a"))[axis]
+        button=positive if target>actual else negative
+        game.key("keydown",button)
+        try:
+            time.sleep(min(.13,abs(actual-target)/4.))
+        finally:
+            game.key("keyup",button)
+        time.sleep(.35)
+    raise AssertionError(("foot placement",target,rows()[-1]))
+
 def foot(end):
-    game.walk(0,8.4+end*1.12)
+    settle_axis(1,32.8+end*1.12)
     expect(lambda: int(rows()[-1][5])==end and abs(float(rows()[-1][6])+end*.14)<.008,"tilt or level")
     time.sleep(1.5)
     frame({-1:"stone-cup",0:"center",1:"hollow-log"}[end])
@@ -81,6 +98,7 @@ with game.log.open("w") as output:
             game.key("key","e")
             expect(lambda: game.trace()[3:5]==(False,True),"only canal repaired")
         game.walk(1,12)
+        game.walk(0,-6.4)
         turn(-2.75)
         frame("bridge-view")
         turn(-1.5708)
@@ -91,6 +109,7 @@ with game.log.open("w") as output:
             game.walk(1,29)
             game.walk(0,8.4)
             game.walk(1,32.8)
+            settle_axis(0,8.4)
             foot(1)
             listen("A")
             frame("listen-A")
@@ -102,10 +121,11 @@ with game.log.open("w") as output:
         else:
             cross(37 if opened else 29,8.3,"walk" if opened else "swim")
             game.walk(1,32.8)
+            settle_axis(0,8.4)
             foot(-1)
             foot(1)
             foot(0)
-            game.walk(1,34.2)
+            game.walk(1,35.3)
             expect(lambda: rows()[-1][5]=="0","release")
             assert rows()[-1][7]=="1"
             cross(29 if opened else 37,-8.5,"stone" if opened else "walk")
