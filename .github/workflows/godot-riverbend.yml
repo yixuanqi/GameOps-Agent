@@ -13,8 +13,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare runtime and capture tools
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xdotool ffmpeg pulseaudio imagemagick
+          # The regional EC2 mirror stalled while fetching capture dependencies.
+          sudo sed -Ei 's#https?://[^ /]*archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=12 update -qq
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=12 install --no-install-recommends -y xvfb xdotool ffmpeg pulseaudio imagemagick
           base=https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable
           curl -fL --retry 2 "$base/Godot_v4.5.2-stable_linux.x86_64.zip" -o /tmp/engine.zip
           unzip -q /tmp/engine.zip -d /tmp
