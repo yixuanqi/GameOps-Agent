@@ -91,12 +91,13 @@ jobs:
       - name: Walk upstream routes and record the fixed-position listening pair
         run: |
           export PULSE_SINK=mill LIBGL_ALWAYS_SOFTWARE=1
-          for route in swim white-stones sound; do
+          for route in swim white-stones sound entry-on entry-off; do
             export route
             xvfb-run -a -s '-screen 0 800x450x24' bash -ec '
               ffmpeg -nostdin -y -loglevel error -thread_queue_size 512 -f x11grab -video_size 800x450 -framerate 15 -i "$DISPLAY" -thread_queue_size 512 -f pulse -i mill.monitor -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac river_lab/reports/shoal-$route.mkv &
               recorder=$!
               trap "kill -INT $recorder; wait $recorder || true" EXIT
+              case "$route" in entry-*) export XDG_DATA_HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" ;; esac
               python river_lab/tools/test_shoal_window.py "$route"
             '
           done

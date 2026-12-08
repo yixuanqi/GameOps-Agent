@@ -103,7 +103,27 @@ with game.log.open("w") as output:
         frame("bridge-view")
         turn(-1.5708)
         game.walk(0,-8.5)
-        if route=="sound":
+        if route.startswith("entry-"):
+            game.walk(1,22.4)
+            enabled=route=="entry-on"
+            assert rows()[-1][7:11]==["0","false","false","true"]
+            if not enabled:
+                game.key("key","m")
+                expect(lambda: rows()[-1][10]=="false","music disabled before threshold")
+            wav=game.out / ("shoal-"+route+".wav")
+            recording=subprocess.Popen(["ffmpeg","-nostdin","-y","-v","error","-f","pulse","-i","mill.monitor","-c:a","pcm_s16le",str(wav)])
+            try:
+                expect(lambda: wav.exists() and wav.stat().st_size>44,"PCM capture started")
+                time.sleep(1.5)
+                game.walk(1,25.8)
+                expect(lambda: rows()[-1][7]=="1","first entry crossed")
+                time.sleep(5)
+            finally:
+                recording.send_signal(2)
+                recording.wait(timeout=10)
+            assert rows()[-1][10]==str(enabled).lower()
+            print("SHOAL_ENTRY_AUDIO",route,"PASS",flush=True)
+        elif route=="sound":
             game.walk(1,24.9)
             time.sleep(3)
             game.walk(1,29)
@@ -122,9 +142,25 @@ with game.log.open("w") as output:
             cross(37 if opened else 29,8.3,"walk" if opened else "swim")
             game.walk(1,30.8)
             settle_axis(0,9.45)
-            foot(-1)
-            foot(1)
-            foot(0)
+            if route=="swim":
+                game.key("key","F8")
+                expect(lambda: "SHOAL_FIXED_CAMERA true" in game.log.read_text(),"fixed observation camera")
+                clip=game.out/"shoal-fixed-diversion.mkv"
+                camera_recording=subprocess.Popen(["ffmpeg","-nostdin","-y","-v","error","-thread_queue_size","512","-f","x11grab","-video_size","800x450","-framerate","15","-i",os.environ["DISPLAY"],"-thread_queue_size","512","-f","pulse","-i","mill.monitor","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac",str(clip)])
+                try:
+                    time.sleep(1.5)
+                    foot(-1)
+                    foot(1)
+                    foot(0)
+                finally:
+                    camera_recording.send_signal(2)
+                    camera_recording.wait(timeout=15)
+                game.key("key","F8")
+                expect(lambda: "SHOAL_FIXED_CAMERA false" in game.log.read_text(),"return to walking camera")
+            else:
+                foot(-1)
+                foot(1)
+                foot(0)
             game.walk(1,35.3)
             expect(lambda: rows()[-1][5]=="0","release")
             assert rows()[-1][7]=="1"

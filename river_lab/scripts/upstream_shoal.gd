@@ -9,7 +9,9 @@ var local_water: MeshInstance3D
 var local_area: Area3D
 var drained := false
 var trough: Node3D
-var stream_ends: Array[MeshInstance3D] = []
+var stream_ends: Array[Node3D] = []
+var landings: Array[Vector3] = []
+var fixed_review: Camera3D
 var soundtrack: Node3D
 var tilt := 0.0
 var motif_count := 0
@@ -181,24 +183,66 @@ func make_trough() -> void:
 		box(trough,Vector3(3.25,.18,.085),Vector3(0,.08,z),"#b18656")
 	box(trough,Vector3(3.0,.025,.23),Vector3(0,.079,0),"#74b9b0")
 	for side: int in [-1,1]:
-		var p := ground(TROUGH+Vector2(0,side*1.85))
+		var p := ground(TROUGH+Vector2(-.95,side*2.72))
 		if side<0:
-			oval(self,p+Vector3.UP*.07,Vector3(.83,.28,.77),"#a7a58f")
-			oval(self,p+Vector3.UP*.185,Vector3(.53,.055,.47),"#5b9698")
+			oval(self,p+Vector3.UP*.07,Vector3(1.16,.25,1.08),"#a7a58f")
+			oval(self,p+Vector3.UP*.185,Vector3(.76,.055,.69),"#5b9698")
 		else:
 			var tube := TorusMesh.new()
-			tube.inner_radius=.21
-			tube.outer_radius=.37
+			tube.inner_radius=.34
+			tube.outer_radius=.52
 			var log_end := MeshInstance3D.new()
 			log_end.mesh=tube
 			log_end.material_override=mat(Color("#886344"))
 			add_child(log_end)
 			log_end.position=p+Vector3.UP*.18
-			oval(self,p+Vector3.UP*.12,Vector3(.4,.09,.4),"#504a3c")
-		var jet := water_spout(p+Vector3(0,.29,-side*.13),Vector3(.14,.43,.15))
-		jet.rotation.x=side*.43
+			oval(self,p+Vector3.UP*.12,Vector3(.65,.09,.65),"#504a3c")
+		landings.append(p+Vector3.UP*(.20 if side<0 else .16))
+		var jet := Node3D.new()
+		add_child(jet)
+		for i in range(7):
+			water_spout(Vector3.ZERO,Vector3.ONE).reparent(jet)
 		jet.hide()
 		stream_ends.append(jet)
+
+func show_outlet(index: int, side: int, active: bool) -> void:
+	var jet := stream_ends[index]
+	jet.visible=active
+	if not active: return
+	var lip := trough.to_global(Vector3(side*1.60,.09,0))
+	var mouth := landings[index]
+	var previous := lip
+	for i in range(6):
+		var t := (i+1)/6.0
+		var next := lip.lerp(mouth,t)+Vector3.UP*(.16*sin(PI*t))
+		var bead := jet.get_child(i) as MeshInstance3D
+		var length := previous.distance_to(next)
+		bead.position=(previous+next)*.5
+		bead.quaternion=Quaternion(Vector3.UP,previous.direction_to(next))
+		bead.scale=Vector3(.105,length+.065,.105)
+		previous=next
+	var impact := jet.get_child(6) as MeshInstance3D
+	impact.position=mouth
+	var spread := .25+.09*sin(local_time*12.)
+	impact.scale=Vector3(spread,.075,spread)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if test_trace and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_F8:
+		if is_instance_valid(fixed_review):
+			orbit_camera.camera.make_current()
+			fixed_review.queue_free()
+			fixed_review=null
+		else:
+			fixed_review=Camera3D.new()
+			add_child(fixed_review)
+			var center := ground(TROUGH)
+			fixed_review.position=center+Vector3(-5.6,3.9,0)
+			fixed_review.look_at(center+Vector3.UP*.25)
+			fixed_review.fov=55
+			fixed_review.make_current()
+		print("SHOAL_FIXED_CAMERA ",is_instance_valid(fixed_review))
+		return
+	super._unhandled_input(event)
 
 func _ready() -> void:
 	super._ready()
@@ -223,8 +267,8 @@ func _physics_process(delta: float) -> void:
 		end=1 if offset.y>0 else -1
 	tilt=move_toward(tilt,-end*.14,delta*.65)
 	trough.basis=Basis(Vector3.UP,-PI*.5)*Basis(Vector3.BACK,tilt)
-	stream_ends[0].visible=tilt>.055
-	stream_ends[1].visible=tilt<-.055
+	show_outlet(0,-1,tilt>.055)
+	show_outlet(1,1,tilt<-.055)
 	var upstream := smoothstep(22.,28.,p.y)
 	sound_players[0].volume_db=mix_db-50*upstream if music_enabled and mix_db> -48 else -80
 	if motif_count==0 and p.y>24.7:
