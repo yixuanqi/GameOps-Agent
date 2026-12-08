@@ -17,8 +17,8 @@ run('import',[engine,'--headless','--path',root,'--editor','--import'])
 run('test',[engine,'--headless','--path',root,'res://scenes/river_battle_v06.tscn','--','--verify','--report',out/'battle-test.json'],seconds=85)
 assert 'PASS=true' in (out/'test.log').read_text(errors='replace')
 project=root/'project.godot'
-config=project.read_text(encoding='utf8');assert 'run/main_scene="res://scenes/river.tscn"' in config
-project.write_text(config.replace('run/main_scene="res://scenes/river.tscn"','run/main_scene="res://scenes/river_battle_v06.tscn"'),encoding='utf8')
+config=project.read_text(encoding='utf8');assert 'run/main_scene="res://scenes/river_playable.tscn"' in config
+project.write_text(config.replace('run/main_scene="res://scenes/river_playable.tscn"','run/main_scene="res://scenes/river_battle_v06.tscn"'),encoding='utf8')
 build=pathlib.Path(os.environ['RUNNER_TEMP'])/'battle-release';build.mkdir(exist_ok=False)
 exe=build/'RiverCreatures.exe'
 run('export',[engine,'--headless','--path',root,'--export-release','Windows Desktop',exe],seconds=240)
