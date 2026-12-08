@@ -46,6 +46,11 @@ jobs:
           grep -q 'PLACEMENT_TEST total=8 failed=1' reports/quality/rule-red.log
           timeout 30 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/placement_tests.gd 2>&1 | tee reports/quality/rule-green.log
           grep -q 'PLACEMENT_TEST total=7 failed=0' reports/quality/rule-green.log
+      - name: Fail fast on GDScript parse errors
+        run: |
+          set -euo pipefail
+          timeout 30 "$GODOT_BIN" --headless --path "$PWD" --check-only --script res://scripts/valley_quality.gd 2>&1 | tee reports/quality/parse.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' reports/quality/parse.log
       - name: Acquire and verify licensed source assets
         run: |
           set -euo pipefail
@@ -66,7 +71,7 @@ jobs:
       - name: New scene placement rig and continuous cave traversal
         run: |
           set -euo pipefail
-          timeout 180 "$GODOT_BIN" --headless --path "$PWD" res://scenes/valley_quality.tscn -- --valley-test --report "$PWD/reports/quality/placements.json" 2>&1 | tee reports/quality/test.log
+          timeout 90 "$GODOT_BIN" --headless --path "$PWD" res://scenes/valley_quality.tscn -- --valley-test --report "$PWD/reports/quality/placements.json" 2>&1 | tee reports/quality/test.log
           grep -q 'PASS=true' reports/quality/test.log
           ! grep -E 'SCRIPT ERROR|ERROR:' reports/quality/test.log
       - name: Actual rendered scene captures and color metrics
