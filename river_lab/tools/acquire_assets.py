@@ -168,7 +168,7 @@ with tempfile.TemporaryDirectory() as tmp:
     knight=kay/'addons/kaykit_character_pack_adventures/Characters/gltf/Knight.glb'
     expected='60428e3abc09ba83e595d256e3af8c5c976b46cdae599f0802fc82b4a3445168';assert sha(knight)==expected
     d,b=load_glb(knight)
-    required=['Idle','Unarmed_Melee_Attack_Punch_A','Unarmed_Melee_Attack_Punch_B','Running_A','Jump_Full_Long','Jump_Idle','Jump_Land','Walking_A']
+    required=['Idle','1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','Running_A','Jump_Full_Long','Jump_Idle','Jump_Land','Walking_A']
     assert all(n in [a['name'] for a in d['animations']] for n in required)
     assert all(not x.get('uri') or x['uri'].startswith('data:') for x in d.get('buffers',[])+d.get('images',[])), 'unexpected external dependencies'
     author_swim(d,b)
