@@ -1,4 +1,4 @@
-name: River Playable V0.9
+name: River Playable V0.9.1
 on:
   push:
     branches: ['spike/godot-3d-feasibility']
@@ -8,6 +8,7 @@ on:
       - 'river_lab/shaders/camera_foliage_fade.gdshader'
       - 'river_lab/tests/camera_v09_tests.gd'
       - 'river_lab/scripts/imported_enemy.gd'
+      - 'river_lab/scripts/creature_death_smoke.gd'
       - 'river_lab/scripts/playable_hero_v08.gd'
       - 'river_lab/scripts/river_archery.gd'
       - 'river_lab/scripts/river_actor.gd'
@@ -91,7 +92,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE=1 timeout 600 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --write-movie "$RUNNER_TEMP/battle.avi" --fixed-fps 60 res://scenes/river_playable.tscn -- --capture "$PWD/river_lab/reports/battle-captures" --report "$PWD/river_lab/reports/battle-render.json" 2>&1 | tee river_lab/reports/battle-render.log
           ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/battle-render.log
           grep -q 'BATTLE_RESULT .* PASS=true' river_lab/reports/battle-render.log
-          test "$(find river_lab/reports/battle-captures -name '*.png' | wc -l)" -eq 17
+          test "$(find river_lab/reports/battle-captures -name '*.png' | wc -l)" -eq 19
           ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/battle.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/river-battle.mp4
           ffprobe -v error -show_format -show_streams -of json river_lab/reports/river-battle.mp4 > river_lab/reports/battle-movie-info.json
       - name: Independent battle and water-life quality gates

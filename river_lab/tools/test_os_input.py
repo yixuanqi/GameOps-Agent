@@ -46,6 +46,11 @@ with log.open('w',encoding='utf8') as f:
         x('mousedown','3')
         wait_marker('OS_BOW_AIM_STARTED')
         wait_marker('OS_BOW_HELD')
+        # Genuine held-RMB orbit crossing the wrap boundary, with small vertical variations.
+        for i in range(8):
+            x('mousemove_relative','--','280',str(25 if i%2==0 else -25))
+            time.sleep(.55)
+        wait_marker('OS_AIM_SWEEP_DONE',35)
         assert 'OS_BOW_FIRED' not in log.read_text(errors='replace'), 'shot before release'
         x('mouseup','3')
         wait_marker('OS_BOW_FIRED')
@@ -56,6 +61,7 @@ with log.open('w',encoding='utf8') as f:
         d=json.loads(report.read_text());assert all(d['checks'].values()),d
         assert d['events']['mouse_attack']==1 and d['actual_swings']['mouse_attack']==1,d
         assert all((caps/(name+'.png')).is_file() for name in ['camera-orbit','bow-nocked-aim','bow-release']),list(caps.glob('*.png'))
+        assert len(list(caps.glob('bow-orbit-*.png')))>=6,d
         print('REAL_OS_INPUT PASS',json.dumps(d))
     finally:
         if proc.poll() is None:

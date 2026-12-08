@@ -430,7 +430,7 @@ func finish_input_smoke()->void:
 	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
 	checks["release_direction"]=a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>5
 	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
-	checks["aim_orbit_facing"]=hero.view_facing_samples>=60 and hero.view_facing_bad==0 and hero.view_target_min_m>1.0 and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0
+	checks["aim_orbit_facing"]=hero.view_facing_samples>=60 and hero.view_facing_bad==0 and hero.view_arrow_backwards==0 and hero.view_target_min_m>1.0 and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
 	var r:Dictionary={"aim_motion_pixels":aim_motion_pixels,"aim_view_fallbacks":aim_view_fallbacks,"aim_sweep_capture_bins":aim_sweep_captures.size(),"camera":orbit_camera.report(),"drag_count":drag_count,"drag_false_attacks":drag_false_attacks,"aim_center_frames":aim_center_frames,"checks":checks,"mode":"manual","abilities":abilities,"archery":a,"sprint_release_ticks":sprint_release_ticks,"events":input_seen,"actual_swings":action_swings,"movement_m":manual_move_m,"movement_ticks":manual_move_ticks,"idle_drift_m":idle_before_input_m,"jump_m":hero.jump_peak,"jump_count":manual_jump_count,"attack_count":hero.attack_count}
@@ -473,6 +473,7 @@ func _physics_process(delta:float)->void:
 					var choice:=auto_fight(guards[0]);axis=choice["axis"];attack=choice["attack"]
 				else:change_phase("near_victory")
 			"near_victory":
+				if guards[0].state_time>.27 and guards[0].state_time<.53:request_capture("03a-near-smoke")
 				if guards[0].death_finished and phase_time>.35:request_capture("04-near-defeated")
 				if guards[0].death_finished and phase_time>1.05 and hero.state=="land":change_phase("run")
 			"run":
@@ -506,6 +507,7 @@ func _physics_process(delta:float)->void:
 					var choice:=auto_fight(guards[1]);axis=choice["axis"];attack=choice["attack"]
 				else:change_phase("far_victory")
 			"far_victory":
+				if guards[1].state_time>.27 and guards[1].state_time<.53:request_capture("13a-far-smoke")
 				if guards[1].death_finished and phase_time>.35:request_capture("14-far-defeated")
 				if guards[1].death_finished and phase_time>1.05:change_phase("river_fish");victory=true
 			"river_fish":
@@ -571,6 +573,8 @@ func _physics_process(delta:float)->void:
 					if not aim_sweep_captures.has(bin):
 						aim_sweep_captures[bin]=true
 						request_capture("bow-orbit-"+str(bin))
+				if input_smoke and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0 and not has_meta("os_aim_sweep_logged"):
+					set_meta("os_aim_sweep_logged",true);print("OS_AIM_SWEEP_DONE ",hero.view_aim_yaw_bins.size())
 		if right_held and hero.state!="bow_aim" and not aim_pressed and DisplayServer.get_name()!="headless":Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 		if axis.length()>.05 and prior_state in ["land","wade","swim"] and hero.state in ["land","wade","swim"]:
 			manual_move_ticks+=1
@@ -651,7 +655,8 @@ func write_battle_report(completed:bool)->void:
 		"water_idle":hero.tread_stable_samples>=12 and hero.tread_max_pitch<.28 and hero.tread_head_clearance>.10 and hero.tread_bad_frames==0 and hero.tread_resume_count>=1 and no_aim_in_water,
 		"water_sprint":hero.swim_sprint_ticks>=15 and hero.swim_normal_ticks>=30 and hero.swim_sprint_seen>=1 and hero.swim_sprint_released>=1 and float(abilities["swim_sprint_speed_mps"])>float(abilities["swim_normal_speed_mps"])*1.35,
 		"cute_source_derivative":guards[1].cute_bones.size()==2 and guards[0].cute_palette_surfaces>0 and guards[1].cute_palette_surfaces>0,
-		"captures":capture_path=="" or capture_count==17
+		"death_smoke_cleanup":guards[0].death_cleanup_ok() and guards[1].death_cleanup_ok(),
+		"captures":capture_path=="" or capture_count==19
 	}
 	var ok:bool=true
 	for k:String in checks:ok=ok and bool(checks[k])

@@ -22,6 +22,9 @@ var cute_bones:Dictionary={}
 var cute_factors:Dictionary={}
 var cute_scale:=Vector3.ONE
 var cute_palette_surfaces:int=0
+const DeathSmoke=preload("res://scripts/creature_death_smoke.gd")
+var death_smoke:DeathSmoke
+var death_visual_hidden:bool=false
 func skin_points()->Array[Transform3D]:
 	rig.force_update_all_bone_transforms()
 	var p:Array[Transform3D]=[]
@@ -143,6 +146,8 @@ func setup(kind:String,id:String,start:Vector3)->void:
 	var ring:=TorusMesh.new();ring.inner_radius=.58;ring.outer_radius=.61;ring.rings=32;ring.ring_segments=6
 	tell=MeshInstance3D.new();tell.mesh=ring;var m:=StandardMaterial3D.new();m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;m.albedo_color=Color("#f7bf65");tell.material_override=m
 	add_child(tell);tell.position=Vector3(0,-rest_center+.025,0);tell.visible=false
+	death_smoke=DeathSmoke.new();death_smoke.name="DeathSmoke";add_child(death_smoke)
+	death_smoke.position=Vector3(0,-rest_center+.24,0)
 	refresh_label();pose_clip="Enemy_Idle";source_ok=true
 	print("MATURE_RIG ",species," source=",source_info["model"]," bones=",rig.get_bone_count()," samples=",skin_vertices.size()," strike=",strike_vertices.size()," bounds=",posed_bounds)
 func refresh_label()->void:
@@ -156,7 +161,32 @@ func take_damage(amount:int,source:String,from_pos:Vector3)->Dictionary:
 	if not r.is_empty():
 		active_clip="Enemy_Death" if hp==0 else ("Enemy_Hit_Left" if species=="fox" else "Physical_Recoil")
 		r["reaction"]=active_clip
+		if hp==0:
+			collision_layer=0;collision_mask=0;velocity=Vector3.ZERO
+			for child:Node in get_children():
+				if child is CollisionShape3D:child.set_deferred("disabled",true)
+			death_smoke.start()
+			r["death_effect"]="cloud_dissolve"
 	return r
+func advance(delta:float,axis:Vector2,attack:bool)->void:
+	if state!="dead":
+		super.advance(delta,axis,attack)
+		return
+	# Retain a non-colliding logical record for the battle ledger; no visible corpse.
+	clock+=delta;state_time+=delta;velocity=Vector3.ZERO
+	update_pose()
+	if not death_finished:
+		visual.scale=Vector3.ONE*lerpf(1.0,.60,smoothstep(.03,.22,state_time))
+		if state_time>=.22:
+			visual.hide();death_visual_hidden=true
+		death_smoke.advance_cloud(state_time)
+		if death_smoke.finished:death_finished=true
+func death_cleanup_ok()->bool:
+	if not death_finished or not death_visual_hidden or visual.visible or collision_layer!=0 or collision_mask!=0:return false
+	for child:Node in get_children():
+		if child is CollisionShape3D and not (child as CollisionShape3D).disabled:return false
+	var fx:=death_smoke.report()
+	return fx["starts"]==1 and fx["visible_frames"]>=12 and fx["max_puffs"]>=6 and fx["finished"] and fx["remaining_puffs"]==0
 func update_pose()->void:
 	if not source_ok:return
 	var delta:=maxf(0.0,clock-last_pose_clock);last_pose_clock=clock
@@ -211,5 +241,6 @@ func report()->Dictionary:
 	r["skin_samples"]=skin_vertices.size();r["strike_samples"]=strike_vertices.size()
 	r["source_clips"]=Array(clips.get_animation_list()) if clips!=null else []
 	r["cute_body_scale"]=[cute_scale.x,cute_scale.y,cute_scale.z];r["cute_rig_bones"]=cute_bones.size();r["cute_palette_surfaces"]=cute_palette_surfaces
+	r["death_smoke"]=death_smoke.report();r["death_visual_hidden"]=death_visual_hidden;r["death_cleanup_ok"]=death_cleanup_ok()
 	r["pose_trace"]=pose_trace
 	return r

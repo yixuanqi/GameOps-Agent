@@ -30,3 +30,7 @@ Read V0.8 section of `PLAYABLE_CONTRACT.md`. No frog in active scene; mature Qua
 
 ## V0.9 interaction and camera candidate
 Read V0.9 section in PLAYABLE_CONTRACT.md. Preserve all earlier scene paths and real damage/shore guards. Manual camera uses independent sphere-sweep solver, foliage uses per-instance Compatibility dither material. LMB tap versus drag is resolved on release, RMB aim uses center reticle. V0.9 changes use source rig proportions and palette, not procedural creatures. Actual projectile contact, real mouse drag without sword, camera fixture sphere and per-instance fade, swim sprint measured speed, screenshots of drawn bow and release, full battle/Windows CI required. User art/feel approval and target GPU remain separate. Do not publish as verified if any mandatory gate fails.
+
+
+## V0.9.1 correction
+Follow V0.9.1 in PLAYABLE_CONTRACT.md. Test actual held-RMB orbit through azimuth wrap (no forward-facing-toward-camera/behind-target regression), real arrow contact and old swim/shore/OS gates, HP-zero smoke and complete collider/visual cleanup on both banks. Keep all failure evidence, smoke capture and cleared-site capture, actual Windows export. No mock test or new art approval claim.
