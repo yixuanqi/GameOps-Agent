@@ -3,6 +3,7 @@ No Poly Haven assets, paid downloads, upstream code execution, or mock animation
 """
 import hashlib,json,math,pathlib,re,shutil,struct,subprocess,tempfile,zipfile
 from urllib.parse import unquote
+from equipment_parts import isolate
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 OUT=ROOT/'assets'; REPORT=ROOT/'reports'; OUT.mkdir(exist_ok=True);REPORT.mkdir(exist_ok=True)
 LIC=REPORT/'licenses';LIC.mkdir(exist_ok=True)
@@ -90,10 +91,10 @@ def author_swim(doc,binary):
     times=[0.,.18,.40,.64,.86,1.08,1.28]
     # In upright rig space +Y points to the head. The runtime rotates the entire
     # character into a prone pose. Arm recovery and propulsion are actual joint poses.
-    upper=[(.17,.98,.08),(.73,.58,.15),(.88,-.18,.24),(.51,-.84,.15),(.34,-.18,.85),(.20,.93,.26),(.17,.98,.08)]
-    lower=[(.12,.99,.06),(.80,.56,.13),(.34,-.90,.26),(.10,.50,.86),(.10,.92,.34),(.10,.99,.10),(.12,.99,.06)]
-    thigh=[(.10,-.99,.02),(.12,-.98,.08),(.18,-.89,.32),(.46,-.82,.22),(.17,-.98,-.10),(.09,-.99,.03),(.10,-.99,.02)]
-    shin=[(.07,-.99,.01),(.10,-.98,-.10),(.35,-.25,-.90),(.72,-.54,.18),(.13,-.98,.05),(.07,-.99,.02),(.07,-.99,.01)]
+    upper=[(.20,.97,.08),(.68,.70,.12),(.94,.10,.16),(.74,-.62,.18),(.56,-.12,.54),(.34,.84,.25),(.20,.97,.08)]
+    lower=[(.16,.98,.06),(.78,.62,.12),(.52,-.70,.35),(.32,.30,.88),(.26,.87,.40),(.22,.97,.15),(.16,.98,.06)]
+    thigh=[(.08,-.99,.02),(.10,-.98,.08),(.18,-.91,.25),(.34,-.89,.17),(.14,-.98,-.06),(.09,-.99,.03),(.08,-.99,.02)]
+    shin=[(.07,-.99,.01),(.10,-.98,-.10),(.25,-.55,-.78),(.52,-.82,.14),(.13,-.98,.05),(.07,-.99,.02),(.07,-.99,.01)]
     values={i:[] for i in joints}
     for frame in range(len(times)):
         poses=dict(local)
@@ -171,6 +172,7 @@ with tempfile.TemporaryDirectory() as tmp:
     required=['Idle','1H_Melee_Attack_Chop','1H_Melee_Attack_Slice_Horizontal','Running_A','Jump_Full_Long','Jump_Idle','Jump_Land','Walking_A']
     assert all(n in [a['name'] for a in d['animations']] for n in required)
     assert all(not x.get('uri') or x['uri'].startswith('data:') for x in d.get('buffers',[])+d.get('images',[])), 'unexpected external dependencies'
+    isolate(d,b,REPORT/'equipment-split.json')
     author_swim(d,b)
     dst=OUT/'Knight_River.glb';save_glb(dst,d,b);catalog['hero']='res://assets/Knight_River.glb'
     manifest.append({'role':'hero','source':url,'revision':rev,'source_sha256':expected,'sha256':sha(dst),'triangles':triangles(d),'animations':[a['name'] for a in d['animations']],'license':'CC0-1.0','style':'lowpoly','path':catalog['hero'],'derivative':'original same-rig swim clip'})
