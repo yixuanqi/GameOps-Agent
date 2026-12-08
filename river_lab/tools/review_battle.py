@@ -1,0 +1,51 @@
+"""Independent review of actual two-bank battle traces and untouched viewport images."""
+import argparse, hashlib,json,statistics
+from pathlib import Path
+def load(p):return json.loads(p.read_text(encoding='utf-8-sig'))
+def main(root):
+    gates={};details={}
+    def gate(k,condition):gates[k]=bool(condition)
+    for stem in ['battle-forward','battle-reverse','battle-render']:
+        r=load(root/(stem+'.json'))
+        events=r['hit_events'];hp={'hero':100,'guard_a':64,'guard_b':64}
+        keys=set();valid=True;guard_defeats=[];enemy_hits={'guard_a':0,'guard_b':0}
+        for e in events:
+            k=(e['from'],e['swing'],e['to'])
+            lower=.32 if e['clip']=='1H_Melee_Attack_Stab' else .25
+            valid &= k not in keys and e['from']!=e['to'] and e['before']==hp[e['to']] and 0<e['damage']<=34 and e['after']==max(0,e['before']-e['damage'])
+            valid &= lower<=e['normalized_time']<=.64 and e['range_m']<=1.72 and e['blade_gap_m']<=.22 and e['same_dry_bank']
+            keys.add(k);hp[e['to']]=e['after']
+            if e['to']=='hero':enemy_hits[e['from']]+=1
+            if e['after']==0 and e['to']!='hero':
+                guard_defeats.append(e['to'])
+                valid &= (not e['crossed_river']) if e['to']=='guard_a' else bool(e['crossed_river'])
+        gate(stem+'/scene',all(r['checks'].values()))
+        gate(stem+'/actual_damage',valid and hp['hero']==r['hero_hp']>0 and hp['guard_a']==hp['guard_b']==0 and all(v>=1 for v in enemy_hits.values()))
+        gate(stem+'/sequence',guard_defeats==['guard_a','guard_b'] and r['near_defeat_s']<r['water_entry_s']<r['dry_exit_s']<r['far_defeat_s'])
+        life=r['river_life'];gate(stem+'/living_water',life['fish_count']==10 and min(life['fish_travel_m'])>2 and life['fish_invalid_frames']==0 and life['foam_invalid_frames']==0 and life['spray_active_frames']>100 and life['rock_contact_max_m']<.12)
+        pose=load(root/(stem+'-swim-pose.json'));trace=load(root/(stem+'-shore.json'))
+        swim=[x for x in trace if x['state']=='swim']
+        gate(stem+'/v04_swim_guard',pose['live_penetration_frames']==0 and len(swim)>=60 and all(t['geometry']['head']['dry_fraction']==0 and t['geometry']['torso']['dry_fraction']==0 and not t['gear_visible'] for t in swim))
+        motion=load(root/(stem+'-motion.json'));enemies=load(root/(stem+'-enemy-motion.json'))
+        gate(stem+'/motion',motion['proxy_admitted'] and motion['live_severe_frames']==0 and all(e['proxy_admitted'] and e['live_severe_frames']==0 and e['live_frames']>10 for e in enemies))
+        details[stem]={'hp':hp,'enemy_hits':enemy_hits,'event_count':len(events),'max_blade_gap_m':max(e['blade_gap_m'] for e in events),'life':life,'duration_s':r['time_s']}
+    from PIL import Image
+    captures=sorted((root/'battle-captures').glob('*.png'))
+    required=['01-near-encounter','02-near-enemy-hit','03-near-hero-hit','04-near-defeated','05-run-to-river','06-jump','07-entry-splash','08-swim','09-shore-transition','10-wade','11-far-bank','12-far-enemy-hit','13-far-hero-hit','14-far-defeated','15-fish-school','16-flowing-rapids']
+    gate('render/phase_captures',[p.stem for p in captures]==required)
+    hashes=set();image_stats=[]
+    for p in captures:
+        im=Image.open(p).convert('RGB');w,h=im.size;hashes.add(hashlib.sha256(p.read_bytes()).hexdigest())
+        roi=im.crop((int(w*.1),int(h*.35),int(w*.9),int(h*.92))).resize((320,180));rgb=list(roi.getdata())
+        luma=sorted((.2126*r+.7152*g+.0722*b)/255 for r,g,b in rgb)
+        sats=[(max(pix)-min(pix))/max(pix) for pix in rgb if max(pix)>24]
+        image_stats.append({'file':p.name,'size':[w,h],'p05':luma[int(len(luma)*.05)],'p95':luma[int(len(luma)*.95)],'white_clip_fraction':sum(min(pix)>=250 for pix in rgb)/len(rgb),'median_saturation':statistics.median(sats) if sats else 0})
+    gate('render/distinct',len(hashes)==16 and all(s['p95']-s['p05']>.06 and s['size'][0]>=640 and s['size'][1]>=360 for s in image_stats))
+    gate('render/movie',(root/'river-battle.mp4').is_file() and (root/'river-battle.mp4').stat().st_size>100000)
+    result={'machine_pass':all(gates.values()),'gates':gates,'details':details,'image_metrics':image_stats,'visual_review':'PENDING REVIEW','exact_intersection':'NOT RUN','target_gpu':'NOT RUN'}
+    (root/'battle-quality-review.json').write_text(json.dumps(result,indent=2),encoding='utf8')
+    for k,v in gates.items():print('BATTLE_GATE',k,'PASS' if v else 'FAIL')
+    print('BATTLE_QUALITY',result['machine_pass'],'gates',len(gates))
+    raise SystemExit(0 if result['machine_pass'] else 1)
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('root',type=Path);main(p.parse_args().root)
