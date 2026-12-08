@@ -1,9 +1,14 @@
 $ErrorActionPreference = 'Stop'
 $build = (Resolve-Path Riverbend).Path
-$env:APPDATA = Join-Path $env:RUNNER_TEMP ('river-profile-' + [guid]::NewGuid())
-New-Item -Type Directory $env:APPDATA | Out-Null
+$profileDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Godot/app_userdata/River Playable Lab'
+if (Test-Path $profileDir) {
+  Move-Item $profileDir (Join-Path $env:RUNNER_TEMP ('prior-mill-profile-' + [guid]::NewGuid()))
+}
+if (Test-Path $profileDir) { throw 'Fresh profile setup failed' }
 $exe = Join-Path $build 'Riverbend.exe'
-$run = Start-Process -FilePath $exe -WorkingDirectory $build -PassThru
+$stdout = Join-Path $env:RUNNER_TEMP 'mill-game-stdout.txt'
+$stderr = Join-Path $env:RUNNER_TEMP 'mill-game-stderr.txt'
+$run = Start-Process -FilePath $exe -WorkingDirectory $build -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -13,9 +18,11 @@ public class RiverInput {
 }
 '@
 function Read-Log {
-  $file = Get-ChildItem $env:APPDATA -Recurse -Filter godot.log | Select-Object -First 1
-  if ($file) { return (Get-Content $file.FullName -Raw) }
+  $log = Join-Path $profileDir 'logs/godot.log'
+  if (Test-Path $log) { return [string](Get-Content $log -Raw) }
+  if (Test-Path $stdout) { return [string](Get-Content $stdout -Raw) }
   return ''
+
 }
 function Wait-Log([string]$pattern,[int]$count) {
   for ($i=0;$i -lt 240;$i++) {
@@ -45,5 +52,7 @@ try {
   Write-Output 'WINDOWS_FRESH_LAUNCH_MOVE_RESET_MOVE PASS'
 } finally {
   (Read-Log) | Set-Content mill-windows-input.log
+  Get-Content $stderr -ErrorAction SilentlyContinue | Add-Content mill-windows-input.log
+  Get-Content mill-windows-input.log | Select-Object -Last 35
   if (!$run.HasExited) { Stop-Process -Id $run.Id }
 }

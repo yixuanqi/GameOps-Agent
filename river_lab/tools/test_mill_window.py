@@ -1,4 +1,5 @@
 """Drive a running mill window through OS keyboard input and read its physics trace."""
+from capture_mill_spawn import capture
 import os
 import pathlib
 import subprocess
@@ -50,7 +51,7 @@ with log.open("w") as stream:
             time.sleep(.1)
         assert trace()
         time.sleep(.7)
-        subprocess.run(["import","-window","root",str(out/"mill-after.png")], check=True)
+        capture(out/"mill-after.png")
         key("key","e")
         time.sleep(.4)
         assert not trace()[3]
