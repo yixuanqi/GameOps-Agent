@@ -9,6 +9,9 @@ on:
       - 'tests/placement_tests.gd'
       - 'tools/acquire_quality_assets.py'
       - 'tools/quality_image_metrics.py'
+      - 'tools/quality_assets.lock.json'
+      - 'tools/derive-lod.mjs'
+      - 'tools/derive_quality_assets.py'
       - '.github/workflows/godot-quality.yml'
   workflow_dispatch:
 permissions:
@@ -57,6 +60,11 @@ jobs:
           python tools/acquire_valley_assets.py 2>&1 | tee reports/quality/base-acquire.log
           python tools/acquire_quality_assets.py 2>&1 | tee reports/quality/quality-acquire.log
           python tools/make_fixture.py
+      - name: Derive calibrated materials and bounded foliage LOD
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow
+          python tools/derive_quality_assets.py 2>&1 | tee reports/quality/derive.log
       - name: Import real models and PBR textures
         run: |
           set -euo pipefail
@@ -78,7 +86,6 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y xvfb xauth libgl1-mesa-dri libgl1
-          python -m pip install Pillow
           LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path "$PWD" --rendering-method gl_compatibility --audio-driver Dummy res://scenes/valley_quality.tscn -- --valley-capture "$PWD/reports/quality" 2>&1 | tee reports/quality/render.log
           ! grep -E 'SCRIPT ERROR|ERROR:' reports/quality/render.log
           python tools/quality_image_metrics.py reports/quality | tee reports/quality/visual-metrics.log
