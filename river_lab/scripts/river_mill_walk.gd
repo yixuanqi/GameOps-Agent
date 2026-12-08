@@ -6,6 +6,10 @@ const WET_Z:float=5.3
 const MILL:=Vector2(8.35,3.3)
 const HANDLE:=Vector2(8.0,5.25)
 const DECK:=0.80
+var mill_sound: AudioStreamPlayer3D
+var volume_label: Label
+var mix_db := -6.0
+var sound_players: Array[Node] = []
 var wheel:Node3D
 var lit_windows:Array[MeshInstance3D]=[]
 var lever:Node3D
@@ -103,6 +107,7 @@ func _ready()->void:
 	super._ready()
 	if not scene_ok:return
 	make_bridge();make_mill()
+	setup_sound()
 	orbit_camera.yaw=-PI*.50
 	battle_hud.hide()
 	action_hint=Label.new();action_hint.position=Vector2(26,101)
@@ -116,12 +121,17 @@ func open_mill_gate()->bool:
 	if mill_running or hero.state!="land" or Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)>1.7:
 		return false
 	mill_running=true
+	mill_sound.play()
 	for pane:MeshInstance3D in lit_windows:pane.material_override=mat(Color("#f5bb62"))
 	lever.rotation.x=.28
 	return true
 
 func _unhandled_input(event:InputEvent)->void:
 	if event is InputEventKey and event.pressed and not event.echo and scene_ok:
+		if event.physical_keycode in [KEY_MINUS, KEY_EQUAL]:
+			mix_db = clampf(mix_db + (3.0 if event.physical_keycode == KEY_EQUAL else -3.0), -48.0, 0.0)
+			apply_volume()
+			return
 		if event.physical_keycode==KEY_E:
 			open_mill_gate()
 			return
@@ -136,7 +146,37 @@ func _physics_process(delta:float)->void:
 	super._physics_process(delta)
 	if not scene_ok:return
 	update_mill(delta)
+	if "--mill-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 5 == 0:
+		print("MILL_TRACE ", hero.position.x, " ", hero.position.z, " ", hero.state, " ", mill_running, " ", orbit_camera.view_yaw)
 	manual_hint.text="Riverbend  /  WASD move  /  R restart"
 	action_hint.text=""
 	if Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)<1.7:
 		action_hint.text="The wheel is turning again." if mill_running else "E  /  Open the mill sluice"
+
+func setup_sound() -> void:
+	for stem in ["music", "river", "wheel"]:
+		var stream := load("res://assets_mill/%s.ogg" % stem) as AudioStreamOggVorbis
+		stream.loop = true
+		var voice
+		if stem == "music":
+			voice = AudioStreamPlayer.new()
+		else:
+			voice = AudioStreamPlayer3D.new()
+			voice.position = Vector3(0, .4, WET_Z) if stem == "river" else wheel.position
+			voice.unit_size = 7.0
+		add_child(voice)
+		voice.stream = stream
+		sound_players.append(voice)
+		if stem == "wheel":
+			mill_sound = voice
+		else:
+			voice.play()
+	volume_label = Label.new()
+	volume_label.position = Vector2(26, 131)
+	manual_hint.get_parent().add_child(volume_label)
+	apply_volume()
+
+func apply_volume() -> void:
+	for voice in sound_players:
+		voice.volume_db = -80.0 if mix_db <= -48.0 else mix_db
+	volume_label.text = "Volume  - / =   %s" % ("Muted" if mix_db <= -48.0 else "%d dB" % int(mix_db))

@@ -1,0 +1,54 @@
+name: Riverbend playable
+on:
+  push:
+    branches: ['river-lab/riverbend-slice']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare runtime and capture tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xdotool ffmpeg pulseaudio
+          base=https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable
+          curl -fL --retry 2 "$base/Godot_v4.5.2-stable_linux.x86_64.zip" -o /tmp/engine.zip
+          unzip -q /tmp/engine.zip -d /tmp
+          echo GODOT_BIN=/tmp/Godot_v4.5.2-stable_linux.x86_64 >> "$GITHUB_ENV"
+          curl -fL --retry 2 "$base/Godot_v4.5.2-stable_export_templates.tpz" -o /tmp/templates.zip
+          mkdir -p ~/.local/share/godot/export_templates/4.5.2.stable
+          unzip -jo /tmp/templates.zip templates/windows_release_x86_64.exe -d ~/.local/share/godot/export_templates/4.5.2.stable
+      - name: Import and export independent mill package
+        run: |
+          python river_lab/tools/acquire_assets.py
+          sed -i 's@res://scenes/river_playable.tscn@res://scenes/river_mill_walk.tscn@' river_lab/project.godot
+          "$GODOT_BIN" --headless --path river_lab --editor --import
+          mkdir -p /tmp/Riverbend
+          "$GODOT_BIN" --headless --path river_lab --export-release 'Windows Desktop' /tmp/Riverbend/Riverbend.exe
+          cp -r river_lab/reports/licenses /tmp/Riverbend/
+          cp river_lab/assets_mill/LICENSE.txt /tmp/Riverbend/licenses/MillAudio.txt
+          test -s /tmp/Riverbend/Riverbend.pck
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Riverbend-Windows
+          path: /tmp/Riverbend/
+      - name: Record game window and its audio monitor
+        run: |
+          pulseaudio --start
+          pactl load-module module-null-sink sink_name=mill
+          export PULSE_SINK=mill LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s '-screen 0 800x450x24' bash -c '
+            ffmpeg -nostdin -y -loglevel error -thread_queue_size 512 -f x11grab -video_size 800x450 -framerate 15 -i "$DISPLAY" -thread_queue_size 512 -f pulse -i mill.monitor -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac river_lab/reports/mill.mkv &
+            recorder=$!
+            trap "kill -INT $recorder; wait $recorder || true" EXIT
+            python river_lab/tools/test_mill_window.py
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Riverbend-window-and-audio
+          path: river_lab/reports/mill*

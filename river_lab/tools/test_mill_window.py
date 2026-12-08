@@ -1,0 +1,72 @@
+"""Drive a running mill window through OS keyboard input and read its physics trace."""
+import os
+import pathlib
+import subprocess
+import time
+
+root = pathlib.Path("river_lab")
+out = root / "reports"
+log = out / "mill.log"
+def key(*args):
+    subprocess.run(["xdotool", *args], check=True)
+
+def trace():
+    rows = [line.split() for line in log.read_text(errors="replace").splitlines() if line.startswith("MILL_TRACE ")]
+    if not rows:
+        return None
+    _, x, z, state, running, yaw = rows[-1]
+    return float(x), float(z), state, running == "true"
+
+def walk(axis, target, expected=None):
+    observed = set()
+    positive, negative = ("w", "s") if axis == 0 else ("d", "a")
+    pos = trace()[axis]
+    sign = 1 if target > pos else -1
+    button = positive if sign > 0 else negative
+    key("keydown", button)
+    try:
+        for _ in range(800):
+            x,z,state,running = trace()
+            observed.add(state)
+            if sign * (target - (x,z)[axis]) < .15:
+                break
+            time.sleep(.05)
+        else:
+            raise AssertionError(("stuck", axis, target, trace()))
+    finally:
+        key("keyup", button)
+    print("walk",axis,target,trace(),observed,flush=True)
+    if expected == "dry":
+        assert observed == {"land"}, observed
+    if expected == "wet":
+        assert {"swim", "wade"} <= observed, observed
+
+with log.open("w") as stream:
+    game = subprocess.Popen([os.environ["GODOT_BIN"], "--path", str(root), "--resolution", "800x450", "--position","0,0","--","--mill-trace"],stdout=stream,stderr=subprocess.STDOUT)
+    try:
+        for _ in range(600):
+            if trace(): break
+            assert game.poll() is None
+            time.sleep(.1)
+        assert trace()
+        key("key","e")
+        time.sleep(.4)
+        assert not trace()[3]
+        walk(1,12)
+        walk(0,8,"dry")
+        walk(1,5.3)
+        walk(0,-9,"wet")
+        assert not trace()[3]
+        walk(0,8,"wet")
+        key("key","e")
+        time.sleep(.6)
+        assert trace()[3]
+        walk(1,12)
+        walk(0,-9,"dry")
+        walk(1,5.3)
+        walk(0,8,"wet")
+        assert trace()[3]
+        print("MILL_WINDOW_ROUTES PASS",flush=True)
+    finally:
+        game.terminate()
+        game.wait(timeout=15)
