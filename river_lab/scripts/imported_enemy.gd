@@ -12,6 +12,8 @@ var pose_clip:String=""
 var last_pose_clock:float=0.0
 var source_info:Dictionary={}
 var bone_last:Quaternion=Quaternion.IDENTITY
+var prev_rotations:Array[Quaternion]=[]
+var prev_translations:Array[Vector3]=[]
 var audit_bone:int=0
 var actual_motion:float=0.0
 var pose_trace:Array[Dictionary]=[]
@@ -137,9 +139,15 @@ func update_pose()->void:
 	if tell.visible:tell.scale=Vector3.ONE*(.88+.18*sin(t/.27*PI))
 	# Physical recoil is intentional, not a fabricated imported hit clip.
 	visual.rotation.z=.11*sin(clampf(state_time/.30,0,1)*PI) if state=="hurt" else 0.0
-	var q:=rig.get_bone_pose_rotation(audit_bone)
-	if pose_samples>0:actual_motion+=1.0-absf(q.dot(bone_last))
-	bone_last=q;pose_samples+=1
+	var rots:Array[Quaternion]=[];var locs:Array[Vector3]=[]
+	for i in range(rig.get_bone_count()):
+		var q:=rig.get_bone_pose_rotation(i).normalized()
+		var loc:=rig.get_bone_pose_position(i)
+		if prev_rotations.size()==rig.get_bone_count():
+			actual_motion+=maxf(0.0,1.0-absf(q.dot(prev_rotations[i])))
+			actual_motion+=loc.distance_to(prev_translations[i])*rig.global_transform.basis.get_scale().x
+		rots.append(q);locs.append(loc)
+	prev_rotations=rots;prev_translations=locs;pose_samples+=1
 	pose_motion=actual_motion
 	sample_clock=-1
 	if pose_trace.size()<1800 and (state=="attack_creature" or state=="dead"):
