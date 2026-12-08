@@ -1,0 +1,90 @@
+name: Godot quality scene G1-G3
+on:
+  push:
+    branches: ['spike/godot-3d-feasibility']
+    paths:
+      - 'scripts/valley_quality.gd'
+      - 'scripts/placement_rules.gd'
+      - 'scenes/valley_quality.tscn'
+      - 'tests/placement_tests.gd'
+      - 'tools/acquire_quality_assets.py'
+      - 'tools/quality_image_metrics.py'
+      - '.github/workflows/godot-quality.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality-real-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare runtime
+        run: |
+          set -euxo pipefail
+          mkdir -p reports/quality
+          git rev-parse HEAD > reports/quality/commit.log
+          curl -fL --retry 2 --max-time 180 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          sha256sum "$RUNNER_TEMP/godot.zip" > reports/quality/engine-sha256.log
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version | tee reports/quality/version.log
+          grep -q '^4.5.2.stable' reports/quality/version.log
+      - name: Run reusable geometry rules with real Godot Red and Green
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 30 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/placement_tests.gd -- --force-red > reports/quality/rule-red.log 2>&1
+          code=$?
+          set -e
+          cat reports/quality/rule-red.log
+          test "$code" -eq 1
+          grep -q 'PLACEMENT_TEST total=8 failed=1' reports/quality/rule-red.log
+          timeout 30 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/placement_tests.gd 2>&1 | tee reports/quality/rule-green.log
+          grep -q 'PLACEMENT_TEST total=7 failed=0' reports/quality/rule-green.log
+      - name: Acquire and verify licensed source assets
+        run: |
+          set -euo pipefail
+          python tools/acquire_valley_assets.py 2>&1 | tee reports/quality/base-acquire.log
+          python tools/acquire_quality_assets.py 2>&1 | tee reports/quality/quality-acquire.log
+          python tools/make_fixture.py
+      - name: Import real models and PBR textures
+        run: |
+          set -euo pipefail
+          timeout 240 "$GODOT_BIN" --headless --path "$PWD" --editor --import 2>&1 | tee reports/quality/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' reports/quality/import.log
+      - name: Existing valley physical regression
+        run: |
+          set -euo pipefail
+          timeout 120 "$GODOT_BIN" --headless --path "$PWD" res://scenes/valley.tscn -- --valley-test 2>&1 | tee reports/quality/base-test.log
+          grep -q 'PASS=true' reports/quality/base-test.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/quality/base-test.log
+      - name: New scene placement rig and continuous cave traversal
+        run: |
+          set -euo pipefail
+          timeout 180 "$GODOT_BIN" --headless --path "$PWD" res://scenes/valley_quality.tscn -- --valley-test --report "$PWD/reports/quality/placements.json" 2>&1 | tee reports/quality/test.log
+          grep -q 'PASS=true' reports/quality/test.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/quality/test.log
+      - name: Actual rendered scene captures and color metrics
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri libgl1
+          python -m pip install Pillow
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path "$PWD" --rendering-method gl_compatibility --audio-driver Dummy res://scenes/valley_quality.tscn -- --valley-capture "$PWD/reports/quality" 2>&1 | tee reports/quality/render.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' reports/quality/render.log
+          python tools/quality_image_metrics.py reports/quality | tee reports/quality/visual-metrics.log
+      - name: Preserve original evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-scene-evidence
+          path: |
+            reports/quality/
+            reports/valley/manifest.csv
+            reports/valley/licenses/
+          if-no-files-found: warn
+          retention-days: 14
