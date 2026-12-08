@@ -1,0 +1,133 @@
+name: River Playable V0.7
+on:
+  push:
+    branches: ['spike/godot-3d-feasibility']
+    paths:
+      - 'river_lab/scripts/river_playable.gd'
+      - 'river_lab/scripts/imported_enemy.gd'
+      - 'river_lab/scripts/shore_whitewater.gd'
+      - 'river_lab/scenes/river_playable.tscn'
+      - 'river_lab/tools/acquire_playable_assets.py'
+      - 'river_lab/tools/test_os_input.py'
+      - 'river_lab/tools/review_playable.py'
+      - 'river_lab/tools/windows_playable_build.py'
+      - '.github/workflows/godot-playable.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  battle-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare official Godot 4.5.2 and parse actual battle scripts
+        run: |
+          set -euxo pipefail
+          mkdir -p river_lab/reports
+          git rev-parse HEAD > river_lab/reports/commit.log
+          curl -fL --retry 2 --max-time 150 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          sha256sum "$RUNNER_TEMP/godot.zip" > river_lab/reports/engine-sha256.log
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/engine"
+          godot="$RUNNER_TEMP/engine/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version | tee river_lab/reports/version.log
+          grep -q '^4.5.2.stable' river_lab/reports/version.log
+          "$godot" --headless --path river_lab --check-only --script res://scripts/river_playable.gd 2>&1 | tee river_lab/reports/battle-parse.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/battle-parse.log
+      - name: Real engine melee contract tests
+        run: |
+          set -euo pipefail
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/melee_rules_tests.gd 2>&1 | tee river_lab/reports/melee-rules.log
+          grep -q 'MELEE_RULE_SUMMARY total=10 failed=0' river_lab/reports/melee-rules.log
+      - name: Acquire locked CC0 assets and import into real Godot
+        run: |
+          set -euo pipefail
+          python river_lab/tools/acquire_assets.py 2>&1 | tee river_lab/reports/acquire.log
+          timeout 180 "$GODOT_BIN" --headless --path river_lab --editor --import 2>&1 | tee river_lab/reports/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' river_lab/reports/import.log
+      - name: Default manual launch with genuine keyboard and mouse events
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1 ffmpeg
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 80 xvfb-run -a -s '-screen 0 1280x720x24' python river_lab/tools/test_os_input.py 2>&1 | tee river_lab/reports/os-input-run.log
+          grep -q 'REAL_OS_INPUT PASS' river_lab/reports/os-input-run.log
+      - name: Forward and reverse actual encounters
+        run: |
+          set -euo pipefail
+          timeout 90 "$GODOT_BIN" --headless --path river_lab res://scenes/river_playable.tscn -- --verify --report "$PWD/river_lab/reports/battle-forward.json" 2>&1 | tee river_lab/reports/battle-forward.log
+          grep -q 'BATTLE_RESULT .* PASS=true' river_lab/reports/battle-forward.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/battle-forward.log
+          timeout 90 "$GODOT_BIN" --headless --path river_lab res://scenes/river_playable.tscn -- --verify --reverse --report "$PWD/river_lab/reports/battle-reverse.json" 2>&1 | tee river_lab/reports/battle-reverse.log
+          grep -q 'BATTLE_RESULT .* PASS=true' river_lab/reports/battle-reverse.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/battle-reverse.log
+      - name: Real rendered two-bank battle and river life movie
+        run: |
+          set -euo pipefail
+          mkdir -p river_lab/reports/battle-captures
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 600 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --write-movie "$RUNNER_TEMP/battle.avi" --fixed-fps 60 res://scenes/river_playable.tscn -- --capture "$PWD/river_lab/reports/battle-captures" --report "$PWD/river_lab/reports/battle-render.json" 2>&1 | tee river_lab/reports/battle-render.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/battle-render.log
+          grep -q 'BATTLE_RESULT .* PASS=true' river_lab/reports/battle-render.log
+          test "$(find river_lab/reports/battle-captures -name '*.png' | wc -l)" -eq 16
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/battle.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/river-battle.mp4
+          ffprobe -v error -show_format -show_streams -of json river_lab/reports/river-battle.mp4 > river_lab/reports/battle-movie-info.json
+      - name: Independent battle and water-life quality gates
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python river_lab/tools/review_playable.py river_lab/reports | tee river_lab/reports/battle-quality.log
+          grep -q 'BATTLE_QUALITY True' river_lab/reports/battle-quality.log
+      - name: Preserve actual rendered evidence and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-playable-evidence
+          path: river_lab/reports/
+          if-no-files-found: warn
+          retention-days: 14
+  battle-windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download matched Windows runtime and export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force river_lab/reports | Out-Null
+          $base='https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable'
+          $eng=Join-Path $env:RUNNER_TEMP 'engine.zip'
+          $tpl=Join-Path $env:RUNNER_TEMP 'templates.tpz'
+          curl.exe -fL --retry 2 --max-time 180 "$base/Godot_v4.5.2-stable_win64.exe.zip" -o $eng
+          if ($LASTEXITCODE -ne 0) {throw 'engine download'}
+          curl.exe -fL --retry 2 --max-time 240 "$base/Godot_v4.5.2-stable_export_templates.tpz" -o $tpl
+          if ($LASTEXITCODE -ne 0) {throw 'template download'}
+          Get-FileHash $eng,$tpl -Algorithm SHA256 | Format-List | Out-File river_lab/reports/download-hashes.log
+          $dir=Join-Path $env:RUNNER_TEMP 'godot'
+          Expand-Archive $eng $dir
+          $exe=Join-Path $dir 'Godot_v4.5.2-stable_win64_console.exe'
+          if (!(Test-Path $exe)) {throw 'console binary missing'}
+          "GODOT_BIN=$exe" >> $env:GITHUB_ENV
+          $extract=Join-Path $env:RUNNER_TEMP 'tpl'
+          python -m zipfile -e $tpl $extract
+          if ($LASTEXITCODE -ne 0) {throw 'template extraction'}
+          $target=Join-Path $env:APPDATA 'Godot/export_templates/4.5.2.stable'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item "$extract/templates/*" $target -Recurse -Force
+          if (!(Test-Path "$target/windows_release_x86_64.exe")) {throw 'template missing'}
+      - name: Build and smoke-test exact independent release
+        run: python river_lab/tools/windows_playable_build.py
+      - name: Preserve Windows package and smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-playable-windows-release
+          path: river_lab/reports/
+          if-no-files-found: warn
+          retention-days: 14
