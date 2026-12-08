@@ -1,0 +1,96 @@
+extends SceneTree
+var world
+var stream: FileAccess
+var prev := Vector3.INF
+var location: Vector3
+var probes: Array[MeshInstance3D] = []
+var saved := false
+var obs_dir: String
+
+func _initialize(): call_deferred("begin")
+
+func begin():
+	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	await scene_changed
+	world=current_scene
+	obs_dir=OS.get_environment("CORNER_DIR")
+	stream=FileAccess.open(obs_dir+"/trace.csv",FileAccess.WRITE)
+	var best:=INF
+	for body in world.orbit_camera.tree_bodies:
+		var d: float=body.position.distance_to(world.guards[0].position)
+		if d<best:best=d;location=body.global_position
+	physics_frame.connect(sample)
+
+func sample():
+	var h=world.hero
+	var cam: Camera3D=world.orbit_camera.camera
+	var viewport_size=cam.get_viewport().get_visible_rect().size
+	var a:=cam.project_position(Vector2.ZERO,cam.near)
+	var b:=cam.project_position(viewport_size,cam.near)
+	var centre:Vector3=(a+b)*.5
+	var local:=cam.global_basis.inverse()*(b-a)
+	var shape:=BoxShape3D.new()
+	shape.size=Vector3(absf(local.x),absf(local.y),.018)
+	var q:=PhysicsShapeQueryParameters3D.new()
+	q.shape=shape
+	q.transform=Transform3D(cam.global_basis,centre)
+	q.margin=.001
+	q.collision_mask=3|256
+	q.exclude=[h.get_rid()]
+	var space:=cam.get_world_3d().direct_space_state
+	var hits:=space.intersect_shape(q,1).size()
+	var swept:=false
+	if prev!=Vector3.INF and prev.distance_to(centre)>.0001:
+		# Enclose the near-plane rectangle at every interpolated orientation.
+		var envelope:=SphereShape3D.new()
+		envelope.radius=shape.size.length()*.5
+		q.shape=envelope
+		q.transform=Transform3D(Basis.IDENTITY,prev)
+		q.motion=centre-prev
+		swept=space.cast_motion(q)[0]<.999 or not space.intersect_shape(q,1).is_empty()
+	prev=centre
+	var head:Vector3=h.audit.pos("head")
+	var height:float=absf(cam.unproject_position(head+Vector3.UP*.25).y-cam.unproject_position(h.position+Vector3.DOWN*.85).y)/viewport_size.y
+	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z]))
+	stream.flush()
+	if not saved and FileAccess.file_exists(obs_dir+"/inspect"):
+		saved=true
+		call_deferred("render_check")
+
+func render_check():
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(obs_dir+"/corner.png")
+	var h=world.hero
+	var mat:=StandardMaterial3D.new()
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color=Color.MAGENTA
+	# Short patches on the actual outgoing strip. They use ordinary depth
+	# testing, so an intervening helmet or wall hides them just like the floor.
+	var forward:=Vector2(.42,-.91).normalized()
+	for ahead:float in [.55,.95,1.35]:
+		for side:float in [-.30,0.,.30]:
+			var p:=Vector2(h.position.x,h.position.z)+forward*ahead+Vector2(-forward.y,forward.x)*side
+			var mi:=MeshInstance3D.new()
+			var mesh:=SphereMesh.new()
+			mesh.radius=.085
+			mesh.height=.05
+			mi.mesh=mesh
+			mi.material_override=mat
+			world.add_child(mi)
+			mi.global_position=Vector3(p.x,world.surface_y(p.x,p.y)+.043,p.y)
+			probes.append(mi)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var img:=root.get_texture().get_image()
+	img.save_png(obs_dir+"/depth-tested.png")
+	var visible:=0
+	var cam:Camera3D=world.orbit_camera.camera
+	for mi in probes:
+		var view:=cam.get_viewport().get_visible_rect().size
+		var pixel:=Vector2i(cam.unproject_position(mi.global_position)*Vector2(img.get_size())/view)
+		if not cam.is_position_behind(mi.global_position) and Rect2i(Vector2i.ZERO,img.get_size()).has_point(pixel):
+			var col:=img.get_pixelv(pixel)
+			if col.r>.65 and col.b>.65 and col.g<.35: visible+=1
+		mi.queue_free()
+	var result:=FileAccess.open(obs_dir+"/visible.txt",FileAccess.WRITE)
+	result.store_line(str(visible))

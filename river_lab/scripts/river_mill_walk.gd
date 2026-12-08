@@ -102,10 +102,13 @@ func make_mill()->void:
 	add_child(building);building.position=Vector3(MILL.x,floor,MILL.y)
 	box(building,Vector3(3.2,2.25,3.1),Vector3(0,1.1,0),"#efcb94")
 	box(building,Vector3(3.35,.39,3.22),Vector3(0,.14,0),"#797b69")
-	solid_box(Vector3(3.2,2.25,3.1),building.position+Vector3(0,1.1,0),2)
+	# The wall keeps its movement layer. Only exploration queries the eaves.
+	solid_box(Vector3(3.2,2.25,3.1),building.position+Vector3(0,1.1,0),2 | (1<<8))
 	for side:float in [-1.0,1.0]:
 		var roof:=box(building,Vector3(2.19,.19,3.72),Vector3(side*.90,2.76,0),"#a85b48")
 		roof.rotation.z=side*-.52
+		var eave := solid_box(roof.mesh.size,roof.global_position,1<<8)
+		eave.rotation = roof.rotation
 		for z:float in [-1.47,1.47]:
 			box(building,Vector3(.15,2.20,.16),Vector3(side*1.57,1.16,z),"#98654d")
 	box(building,Vector3(.1,1.42,.67),Vector3(1.62,.74,0),"#7c553c")

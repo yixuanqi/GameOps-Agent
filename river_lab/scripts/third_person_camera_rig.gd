@@ -194,6 +194,57 @@ func record_composition()->void:
 	composition_samples+=1
 	max_aim_height_fraction=maxf(max_aim_height_fraction,frac)
 	if frac>.70:composition_bad+=1
+# Only tagged building shells opt into a raised exploration view. The input
+# basis stays level, so a roof or wall never rotates movement controls.
+var building_lift := 0.0
+var settling_building_view := false
+var building_zone := SphereShape3D.new()
+const SHELL_MASK := 1 << 8
+
+func building_view(delta:float,anchor:Vector3,base:Vector3,radial:Vector3)->Vector3:
+	var nearby := query(anchor)
+	if building_zone.radius != 3.0: building_zone.radius = 3.0
+	nearby.shape = building_zone
+	nearby.collision_mask = SHELL_MASK
+	var space := get_world_3d().direct_space_state
+	var close_to_building := not space.intersect_shape(nearby,1).is_empty()
+	# Include the visible roof overhang even when the wall itself misses the radial sweep.
+	var roof_blocks := false
+	if close_to_building:
+		var toward_base := base-anchor
+		var roof_query := query(anchor,toward_base)
+		roof_query.collision_mask = SHELL_MASK
+		var roof := space.cast_motion(roof_query)
+		if roof[0]<1.0:
+			roof_blocks=true
+			base = anchor + toward_base*maxf(0.0,roof[0]-.02/maxf(.02,toward_base.length()))
+	var desired_lift := 1.0-smoothstep(1.1,3.6,anchor.distance_to(base)) if close_to_building else 0.0
+	building_lift = move_toward(building_lift,desired_lift,delta*(5.0 if desired_lift>building_lift else 2.2))
+	if building_lift <= 0.0 and not settling_building_view and not roof_blocks: return base
+	settling_building_view = true
+	var raised := anchor + Vector3.UP*3.6 - radial*.70
+	var motion := base.lerp(raised,building_lift)-anchor
+	var check := query(anchor,motion)
+	check.collision_mask |= SHELL_MASK
+	var cast := space.cast_motion(check)
+	var next := anchor + motion * (maxf(0.0,cast[0]-.02/maxf(.02,motion.length())) if cast[0]<1.0 else 1.0)
+	if eye_initialized:
+		var travel := (next-last_eye).limit_length(delta*38.0)
+		var sweep := query(last_eye,travel)
+		sweep.collision_mask |= SHELL_MASK
+		var safe := space.cast_motion(sweep)
+		if safe[0] < 1.0:
+			# The direct chord can cut the eave as the player rounds the corner.
+			# Roll inward on the already visible side before opening the boom.
+			var inward := (anchor-last_eye).limit_length(delta*12.0)
+			sweep.motion = inward
+			var retreat := space.cast_motion(sweep)
+			if retreat[0]>=1.0: travel = inward
+			else: travel *= maxf(0.0,safe[0]-.005/maxf(.005,travel.length()))
+		next = last_eye + travel
+	if building_lift<=0.0 and next.distance_to(base)<.03: settling_building_view=false
+	return next
+
 func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 	if not is_instance_valid(camera) or not is_instance_valid(actor):return
 	if not view_initialized:
@@ -234,10 +285,15 @@ func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 		if distance < 0.0: distance = target
 		var rate := 15.0 if target < distance else 5.0
 		distance = minf(clearance,lerpf(distance,target,1.0-exp(-rate*delta)))
-		candidate = anchor + offset * distance
+		candidate = building_view(delta,anchor,anchor + offset * distance,radial)
+		if settling_building_view:
+			var sight := candidate - (anchor - radial*1.1*building_lift)
+			if sight.length_squared()>.001: offset = sight.normalized()
 		avoid_shift = Vector2.ZERO
 		recovery = 0.0
 	else:
+		building_lift = 0.0
+		settling_building_view = false
 		if distance<0:distance=safe
 		if safe<desired-.025:recovery=.15
 		else:recovery=maxf(0,recovery-delta)

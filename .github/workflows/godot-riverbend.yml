@@ -217,6 +217,22 @@ jobs:
           python river_lab/tools/acquire_mill_neighbor.py
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' river_lab/project.godot
           "$GODOT_BIN" --headless --path river_lab --editor --import
+      - name: Reproduce the frozen mill corner and verify the candidate exit in X11
+        run: |
+          set -euo pipefail
+          frozen=40bf37f93bbc361536fca9dc329d07e1cf6ce536
+          git fetch --depth=1 origin "$frozen"
+          git worktree add --detach "$RUNNER_TEMP/corner-baseline" "$frozen"
+          old="$RUNNER_TEMP/corner-baseline/river_lab"
+          cp -a river_lab/assets/. "$old/assets/"
+          sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          "$GODOT_BIN" --headless --path "$old" --editor --import
+          result="$RUNNER_TEMP/camera-review/corner"
+          mkdir -p "$result"
+          printf '%s\n' "$frozen" "$GITHUB_SHA" > "$result/revisions.txt"
+          xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode baseline --project "$old" --out "$result/baseline"
+          xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode candidate --project river_lab --out "$result/candidate"
+          xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode trees --project river_lab --out "$result/trees"
       - name: Orbit and walk twice at the trees, bridge and rock
         run: |
           export CAMERA_DIR="$RUNNER_TEMP/camera-review" LIBGL_ALWAYS_SOFTWARE=1
