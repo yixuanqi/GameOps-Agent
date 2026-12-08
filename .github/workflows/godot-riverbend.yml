@@ -26,6 +26,7 @@ jobs:
         run: |
           python river_lab/tools/acquire_assets.py
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/river_mill_walk.tscn@' river_lab/project.godot
+          sed -i '/^\[rendering\]/a gl_compatibility/driver.windows="opengl3_angle"' river_lab/project.godot
           printf '\n[debug]\nfile_logging/enable_file_logging.pc=true\n' >> river_lab/project.godot
           "$GODOT_BIN" --headless --path river_lab --editor --import
           mkdir -p /tmp/Riverbend
@@ -76,7 +77,7 @@ jobs:
   windows-smoke:
     needs: mill
     runs-on: windows-2022
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

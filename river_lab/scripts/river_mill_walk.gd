@@ -130,7 +130,7 @@ func _ready()->void:
 	action_hint.add_theme_constant_override("shadow_offset_x",2)
 	action_hint.add_theme_constant_override("shadow_offset_y",2)
 	manual_hint.get_parent().add_child(action_hint)
-	print("MILL_WALK_READY manual=",not auto_mode," spawn=", hero.position)
+	mill_event("MILL_WALK_READY manual=%s spawn=%s" % [str(not auto_mode), str(hero.position)])
 
 func open_mill_gate()->bool:
 	if mill_running or hero.state!="land" or Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)>1.7:
@@ -190,7 +190,7 @@ func _physics_process(delta:float)->void:
 	update_mill(delta)
 	if not departure_logged and Vector2(hero.position.x, hero.position.z).distance_to(Vector2(-9.1, 5.3)) > 1.0:
 		departure_logged = true
-		print("MILL_MANUAL_DEPART ", hero.position)
+		mill_event("MILL_MANUAL_DEPART %s" % str(hero.position))
 
 	if "--mill-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 5 == 0:
 		print("MILL_TRACE ", hero.position.x, " ", hero.position.z, " ", hero.state, " ", mill_running, " ", channel_repaired, " ", orbit_camera.view_yaw)
@@ -277,3 +277,13 @@ func make_pond() -> void:
 	frog_clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
 	frog_clips.play("Enemy_Idle")
 	fitted.queue_free()
+
+func mill_event(message: String) -> void:
+	print(message)
+	if OS.get_environment("RIVER_WINDOW_EVIDENCE") == "1":
+		var path := "user://mill-window-events.txt"
+		var file := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+		if file:
+			file.seek_end()
+			file.store_line(message)
+			file.close()
