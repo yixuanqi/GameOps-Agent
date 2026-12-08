@@ -5,7 +5,9 @@ root=pathlib.Path(__file__).resolve().parents[1]
 out=root/'assets/vendor'; evidence=root/'reports/valley'; evidence.mkdir(parents=True,exist_ok=True)
 licenses=evidence/'licenses'; licenses.mkdir(exist_ok=True)
 out.mkdir(exist_ok=True)
-nature_url='https://kenney.nl/media/pages/assets/nature-kit/37ac38a37b-1677698939/kenney_nature-kit.zip'
+nature_url='https://github.com/WaviestSun/atelier-packs/releases/download/packs-2/kenney_nature-kit.zip'
+nature_expected='fa7974a0d342bfe63c38664ba9f8ec1a4aab8ea25f099bdc56870e33588c4d9d'
+nature_source='https://kenney.nl/assets/nature-kit'
 kay_url='https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0.git'
 sha=lambda p:hashlib.sha256(p.read_bytes()).hexdigest()
 def normalize(s): return re.sub(r'[^a-z0-9]','',s.lower())
@@ -54,6 +56,7 @@ def stage(base, pack, source, revision, role, patterns):
 with tempfile.TemporaryDirectory() as tmp:
     tmp=pathlib.Path(tmp); z=tmp/'nature.zip'
     subprocess.run(['curl','-fL','--retry','2','--max-time','120',nature_url,'-o',str(z)],check=True)
+    assert sha(z)==nature_expected, 'Kenney mirror archive digest mismatch'
     nature=tmp/'nature';nature.mkdir()
     with zipfile.ZipFile(z) as f:
         for info in f.infolist(): (nature/info.filename).resolve().relative_to(nature.resolve())
@@ -68,7 +71,7 @@ with tempfile.TemporaryDirectory() as tmp:
         'rock_a':['rock_largeA','rock_smallA'],
         'rock_b':['rock_largeB','rock_smallB'],
         'rock_c':['rock_tallB','rock_tallA','rock_largeC'],
-    }.items():stage(nature,'kenney',nature_url,nrev,role,pats)
+    }.items():stage(nature,'kenney',nature_source+' | '+nature_url,nrev,role,pats)
     kay=tmp/'kay'
     subprocess.run(['git','clone','--depth','1',kay_url,str(kay)],check=True,timeout=120)
     krev=subprocess.check_output(['git','-C',str(kay),'rev-parse','HEAD'],text=True).strip()
