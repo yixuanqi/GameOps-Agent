@@ -315,6 +315,8 @@ func make_hud()->void:
 	footer.label_settings=small;layer.add_child(footer)
 func change_phase(next:String)->void:
 	phase=next;phase_time=0.0;phase_log.append(next);print("DEMO_PHASE ",next," t=",total_time)
+func create_player_actor()->Actor:
+	return Actor.new()
 func _ready()->void:
 	rng.seed=729161
 	var args:=OS.get_cmdline_user_args()
@@ -338,7 +340,7 @@ func _ready()->void:
 		if scene==null:push_error("Model missing "+role);get_tree().quit(2);return
 		prefabs[role]=scene
 	light_scene();build_ground();build_distant();build_river();scatter();make_details();make_fx()
-	player=Actor.new();player.name="Hero";add_child(player)
+	player=create_player_actor();player.name="Hero";add_child(player)
 	if not player.setup(self,prefabs["hero"],Vector3(-8.8*travel_sign,surface_y(-8.8*travel_sign,start_z)+1.05,start_z)):
 		push_error("Rig setup failed");get_tree().quit(2);return
 	camera=Camera3D.new();camera.name="DemoCamera";camera.fov=47.0;camera.near=0.12;camera.far=165;add_child(camera);camera.current=true
