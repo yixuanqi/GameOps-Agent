@@ -80,6 +80,12 @@ jobs:
           test "$(find river_lab/reports/captures -name '*.png' | wc -l)" -eq 15
           ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/river.avi" -an -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart river_lab/reports/river-demo.mp4
           ffprobe -v error -show_format -show_streams -of json river_lab/reports/river-demo.mp4 > river_lab/reports/movie-info.json
+      - name: Mandatory independent evidence quality gate
+        run: |
+          set -euo pipefail
+          python -m pip install Pillow==11.3.0
+          python river_lab/tools/review_quality.py river_lab/reports 2>&1 | tee river_lab/reports/quality-gates.log
+          grep -q 'QUALITY_REVIEW True' river_lab/reports/quality-gates.log
       - name: Preserve real original evidence
         if: always()
         uses: actions/upload-artifact@v4
