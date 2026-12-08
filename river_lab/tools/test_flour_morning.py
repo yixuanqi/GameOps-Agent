@@ -53,6 +53,7 @@ def visit_shoal():
 
 def complete():
     wait(lambda: "pour" in events())
+    time.sleep(.25)
     snapshot("pour")
     wait(lambda: state()[:3]==["DOUGH","1","true"])
     snapshot("dough")
@@ -93,16 +94,16 @@ with game.log.open("w") as output:
         else:
             mill()
             if route=="mill-first":
-                game.walk(1,37)
+                game.walk(1,12)
                 game.walk(0,-8.5,"dry")
-                game.walk(1,29)
-                game.walk(0,9.45,"wet")
+                game.walk(1,37)
+                game.walk(0,9.45,"dry")
                 game.walk(1,29.68)
                 wait(lambda: any(r.startswith("SHOAL ") and r.split()[5]=="-1" for r in log().splitlines()))
                 assert events().count("pour")==0 and state()[:3]==["EMPTY","0","false"]
                 snapshot("upstream-with-mill-running")
-                game.walk(1,37)
-                game.walk(0,-8.6,"dry")
+                game.walk(1,29)
+                game.walk(0,-8.6,"wet")
                 game.walk(1,5.3)
             else:
                 game.walk(0,-8.7,"wet")
