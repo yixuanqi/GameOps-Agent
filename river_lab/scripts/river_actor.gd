@@ -27,7 +27,7 @@ var land_direction:Vector2=Vector2.RIGHT
 var input_events_seen:int=0
 var ready_ok:bool=false
 var attack_durations:Array[float]=[]
-const CLIPS:Array[String]=["Idle","Running_A","Walking_A","Unarmed_Melee_Attack_Punch_A","Unarmed_Melee_Attack_Punch_B","Jump_Full_Long","Jump_Land","River_Swim_Authored"]
+const CLIPS:Array[String]=["Idle","Running_A","Walking_A","1H_Melee_Attack_Chop","1H_Melee_Attack_Slice_Horizontal","Jump_Full_Long","Jump_Land","River_Swim_Authored"]
 func mesh_bounds(n:Node3D)->AABB:
 	var found:bool=false
 	var result:=AABB()
@@ -66,7 +66,7 @@ func setup(scene:Node3D,packed:PackedScene,start:Vector3)->bool:
 			return false
 	for name:String in ["Idle","Running_A","Walking_A","River_Swim_Authored"]:
 		anim.get_animation(name).loop_mode=Animation.LOOP_LINEAR
-	for name:String in ["Unarmed_Melee_Attack_Punch_A","Unarmed_Melee_Attack_Punch_B","Jump_Full_Long","Jump_Land"]:
+	for name:String in ["1H_Melee_Attack_Chop","1H_Melee_Attack_Slice_Horizontal","Jump_Full_Long","Jump_Land"]:
 		anim.get_animation(name).loop_mode=Animation.LOOP_NONE
 	attack_durations=[anim.get_animation(CLIPS[3]).length,anim.get_animation(CLIPS[4]).length]
 	play_clip("Idle")
@@ -88,7 +88,7 @@ func begin_attack()->void:
 	attack_start=position
 	var a:bool=attack_count%2==1
 	transition("attack_a" if a else "attack_b")
-	play_clip("Unarmed_Melee_Attack_Punch_A" if a else "Unarmed_Melee_Attack_Punch_B",0.07)
+	play_clip("1H_Melee_Attack_Chop" if a else "1H_Melee_Attack_Slice_Horizontal",0.07)
 func begin_jump(axis:Vector2)->void:
 	if axis.length()>0.1:land_direction=axis.normalized()
 	jump_base=position.y
