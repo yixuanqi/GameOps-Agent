@@ -109,7 +109,7 @@ func make_mill()->void:
 		roof.rotation.z=side*-.52
 		var eave := solid_box(roof.mesh.size,roof.global_position,1<<8)
 		eave.rotation = roof.rotation
-		for z:float in [-1.47,1.47]:
+		for z:float in [-1.51,1.51]:
 			box(building,Vector3(.15,2.20,.16),Vector3(side*1.57,1.16,z),"#98654d")
 	box(building,Vector3(.1,1.42,.67),Vector3(1.62,.74,0),"#7c553c")
 	for z:float in [-.84,.72]:

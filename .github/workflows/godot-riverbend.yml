@@ -63,6 +63,33 @@ jobs:
           test "$status" = 1
           grep -F 'MILL_SEAM samples=30 failures=30' river_lab/reports/seam/negative.log
           echo "$GITHUB_SHA" > river_lab/reports/seam/revision.txt
+      - name: Sweep actual mill post surfaces before and after
+        shell: bash
+        run: |
+          set -euo pipefail
+          frozen=96b9f59a4b64d1112e46c0068363ffa76198f6a8
+          git fetch --depth=1 origin "$frozen"
+          old="$RUNNER_TEMP/posts-old"
+          cp -a river_lab "$old"
+          git show "$frozen:river_lab/scripts/river_mill_walk.gd" > "$old/scripts/river_mill_walk.gd"
+          probe="$PWD/river_lab/tests/mill_post_sections.gd"
+          for version in before after; do
+            export POST_FRAMES="$RUNNER_TEMP/posts-$version-frames"
+            mkdir -p "$POST_FRAMES"
+            output="river_lab/reports/seam/posts-$version"
+            if [[ $version = before ]]; then args=(--path "$old"); else args=(--main-pack /tmp/Riverbend/Riverbend.pck); fi
+            status=0
+            LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$GODOT_BIN" "${args[@]}" --resolution 800x450 --script "$probe" > "$output.log" 2>&1 || status=$?
+            tail -12 "$output.log"
+            if [[ $version = before ]]; then
+              test "$status" = 1
+              grep -F 'POST_SECTIONS samples=12 coincident=12 failures=12' "$output.log"
+            else
+              test "$status" = 0
+              grep -F 'POST_SECTIONS samples=12 coincident=0 failures=0' "$output.log"
+            fi
+            ffmpeg -v error -framerate 10 -i "$POST_FRAMES/%03d.png" -c:v libx264 -pix_fmt yuv420p "$output.mp4"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Mill-wall-sections
