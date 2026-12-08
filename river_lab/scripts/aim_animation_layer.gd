@@ -4,31 +4,33 @@ extends RefCounted
 # No synthetic walk fallback: missing directional assets block admission.
 var rig:Skeleton3D
 var clips:Dictionary={}
-var tracks:Dictionary={}
 var phase:float=0.0
 var weight:float=0.0
 var blend_direction:=Vector2.ZERO
 const NAMES:Array[String]=["upperleg.l","lowerleg.l","foot.l","upperleg.r","lowerleg.r","foot.r"]
-func setup(skeleton:Skeleton3D,player:AnimationPlayer,mapping:Dictionary)->bool:
+const Profile=preload("res://character_system/rig_profile.gd")
+const Library=preload("res://character_system/semantic_animation_library.gd")
+var library
+var joints:Dictionary={}
+func setup_external(skeleton:Skeleton3D,profile:Resource,external)->bool:
 	rig=skeleton
+	clips.clear()
+	joints=profile.resolve(rig,Profile.LEGS)
+	if joints.size()!=Profile.LEGS.size():return false
 	for direction:String in ["forward","backward","left","right"]:
-		if not mapping.has(direction) or not player.has_animation(mapping[direction]):
-			push_warning("V094 missing authored direction: "+direction)
-			return false
-		var clip:Animation=player.get_animation(mapping[direction])
-		if clip.length<=0:return false
-		var indices:Dictionary={}
-		for i:int in range(clip.get_track_count()):
-			if clip.track_get_type(i)!=Animation.TYPE_ROTATION_3D:continue
-			var path:NodePath=clip.track_get_path(i)
-			if path.get_subname_count()!=1:continue
-			var name:String=path.get_subname(0)
-			if name in NAMES and clip.track_get_key_count(i)>0:
-				indices[rig.find_bone(name)]=i
-		if indices.size()!=NAMES.size() or indices.has(-1):return false
-		clips[direction]=clip
-		tracks[direction]=indices
+		if not external.has_action("locomotion.aim."+direction):return false
+		clips[direction]=true
+	library=external
+	reset()
 	return true
+# Compatibility bridge for existing imported assets and tests.
+func setup(skeleton:Skeleton3D,player:AnimationPlayer,mapping:Dictionary)->bool:
+	var profile=Profile.kaykit()
+	var external=Library.new()
+	for direction:String in ["forward","backward","left","right"]:
+		if not mapping.has(direction) or not player.has_animation(mapping[direction]):return false
+		if not external.register("locomotion.aim."+direction,player.get_animation(mapping[direction]),profile.bone_names,Profile.LEGS):return false
+	return setup_external(skeleton,profile,external)
 func reset()->void:
 	phase=0.0
 	weight=0.0
@@ -44,12 +46,10 @@ func apply(delta:float,local_velocity:Vector2)->void:
 	var x:String="right" if blend_direction.x>=0 else "left"
 	var z:String="forward" if blend_direction.y>=0 else "backward"
 	var mix:=absf(blend_direction.x)/(absf(blend_direction.x)+absf(blend_direction.y))
-	var a:Animation=clips[z]
-	var b:Animation=clips[x]
-	for name:String in NAMES:
-		var bone:=rig.find_bone(name)
-		var qa:Quaternion=a.rotation_track_interpolate(tracks[z][bone],phase*a.length)
-		var qb:Quaternion=b.rotation_track_interpolate(tracks[x][bone],phase*b.length)
+	for name:String in Profile.LEGS:
+		var bone:int=joints[name]
+		var qa:Quaternion=library.sample("locomotion.aim."+z,name,phase)
+		var qb:Quaternion=library.sample("locomotion.aim."+x,name,phase)
 		var authored:=qa.slerp(qb,mix)
 		rig.set_bone_pose_rotation(bone,rig.get_bone_pose_rotation(bone).slerp(authored,weight))
 	rig.force_update_all_bone_transforms()
