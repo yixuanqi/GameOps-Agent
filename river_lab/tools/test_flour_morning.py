@@ -114,8 +114,15 @@ with game.log.open("w") as output:
             assert all(events().count(c)==1 for c in ["lift_from_cart","pour","ending","dough"])
             snapshot("revisit")
             if route=="mill-first":
+                game.key("key","m")
+                game.key("key","minus")
+                time.sleep(.5)
                 game.key("key","r")
-                wait(lambda: state()[:3]==["EMPTY","0","false"] and not game.trace()[3])
+                wait(lambda: state()[:3]==["EMPTY","0","false"] and game.trace()[3:5]==(False,False))
+                wait(lambda: "MORNING_READY music=false volume=-9" in log())
+                wait(lambda: "MORNING_EVENT opening" in log().rsplit("MORNING_READY",1)[-1])
+                time.sleep(2.5)
+                snapshot("reset-empty-muted")
         print("MORNING_ROUTE",route,"PASS",events(),flush=True)
     finally:
         proc.terminate()

@@ -17,7 +17,23 @@ var may_greet := true
 var morning_age := 0.
 var mixes := 0
 
+func setup_sound() -> void:
+	var enabled := audio_enabled
+	audio_enabled=false
+	super.setup_sound()
+	audio_enabled=enabled
+	if enabled:
+		sound_players[0].play()
+		sound_players[1].play()
+
+func apply_volume() -> void:
+	super.apply_volume()
+	get_tree().set_meta("morning_mix",Vector2(1.0 if music_enabled else 0.0,mix_db))
+
 func _ready() -> void:
+	var saved: Vector2=get_tree().get_meta("morning_mix",Vector2(1,-6))
+	music_enabled=saved.x>0
+	mix_db=saved.y
 	super._ready()
 	if not scene_ok: return
 	var top := ground(TABLE)+Vector3.UP*.63
@@ -53,7 +69,7 @@ func _ready() -> void:
 		add_child(voice)
 		voice.position=bowl.position
 		voice.unit_size=5.
-	print("MORNING_READY")
+	print("MORNING_READY music=",music_enabled," volume=",mix_db)
 
 func signal_story(event: String) -> void:
 	if test_trace: print("MORNING_EVENT ",event)
