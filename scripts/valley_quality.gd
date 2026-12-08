@@ -412,10 +412,10 @@ func test_valley()->void:
 	player.set("speed",3.0)
 	Input.action_press("move_right")
 	for i in range(24):await get_tree().physics_frame
-	var walking_ok:=active_clip==clips["walk"] and anim.is_playing()
+	var walking_ok:bool=active_clip==str(clips["walk"]) and anim.is_playing()
 	player.set("speed",6.0)
 	for i in range(24):await get_tree().physics_frame
-	var running_ok:=active_clip==clips["run"] and anim.is_playing()
+	var running_ok:bool=active_clip==str(clips["run"]) and anim.is_playing()
 	Input.action_release("move_right")
 	var moved:=player.position.x>start+1.0
 	player.position=Vector3(river_x(BRIDGE_Z)-7,deck_y+1.4,BRIDGE_Z)
@@ -443,7 +443,7 @@ func test_valley()->void:
 	for i in range(455):await get_tree().physics_frame
 	Input.action_release("move_forward")
 	var traversed:=player.position.z<CAVE_END and player.is_on_floor()
-	var ok:=ground_ok and moved and bridge_ok and crossing and model_count>150 and contacts_ok and overlaps==0 and rig_ok and walking_ok and running_ok and cave_collision and traversed
+	var ok:bool=ground_ok and moved and bridge_ok and crossing and model_count>150 and contacts_ok and overlaps==0 and rig_ok and walking_ok and running_ok and cave_collision and traversed
 	ok=ok and int(counts.get("fern",0))>0 and int(counts.get("scan_rock",0))>0 and int(counts.get("sapling",0))>0
 	print("QUALITY_TEST ground=",ground_ok," move=",moved," bridge=",bridge_ok," cross=",crossing," models=",model_count," contacts=",contacts_ok," overlaps=",overlaps," rig=",rig_ok," walk=",walking_ok," run=",running_ok," cave_collision=",cave_collision," cave_traversed=",traversed," end=",player.position," PASS=",ok)
 	var args:=OS.get_cmdline_user_args()
