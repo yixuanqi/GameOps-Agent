@@ -80,6 +80,7 @@ func make_bend() -> void:
 		oval(tree,tip+Vector3(.58,.53,side*.42),Vector3(1.38,1.14,1.35),"#a6bc66")
 		for offset: float in [-.42,.13,.64]:
 			pear(tree,tip+Vector3(-.77,-.19+absf(offset)*.22,offset),1.25)
+	orbit_camera.register_prop(tree,"tree_pear")
 	# Keep the channel tight to the existing bank; the walk follows its upstream lip.
 	for i in range(23):
 		var t := i/22.0

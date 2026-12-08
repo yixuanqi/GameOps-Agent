@@ -78,6 +78,9 @@ def segment(site,repeat):
                 capture.wait(timeout=15)
             game_process.terminate()
             game_process.wait(timeout=15)
+        assert stat["hard_los"] == 0 and stat["overlap"] == 0, stat
+        assert stat["max_step"] < 1.5, stat
+        assert stat["opaque_pear"] < 12, stat
         assert "SCRIPT ERROR" not in game.log.read_text()
 for site in sectors:
     for repeat in (1,2):

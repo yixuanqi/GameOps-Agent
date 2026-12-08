@@ -60,7 +60,8 @@ func register_prop(root:Node3D,role:String)->void:
 		var m:=node as MeshInstance3D
 		if m.mesh==null:continue
 		for k:int in range(m.mesh.get_surface_count()):
-			var old:=m.get_surface_override_material(k) as StandardMaterial3D
+			var whole_mesh := m.material_override != null and m.mesh.get_surface_count() == 1
+			var old := (m.material_override if whole_mesh else m.get_surface_override_material(k)) as StandardMaterial3D
 			if old==null:continue
 			var vertices:PackedVector3Array=m.mesh.surface_get_arrays(k)[Mesh.ARRAY_VERTEX]
 			if vertices.is_empty():continue
@@ -69,7 +70,8 @@ func register_prop(root:Node3D,role:String)->void:
 			var material:=ShaderMaterial.new();material.shader=FADE
 			material.set_shader_parameter("base_color",old.albedo_color)
 			material.set_shader_parameter("coverage",1.0)
-			m.set_surface_override_material(k,material)
+			if whole_mesh: m.material_override = material
+			else: m.set_surface_override_material(k,material)
 			var sc:=m.global_basis.get_scale().abs()
 			var margin:float=.34/maxf(.001,minf(sc.x,minf(sc.y,sc.z)))
 			foliage.append({"mesh":m,"prop":root,"bounds":box,"inverse":m.global_transform.affine_inverse(),"margin":margin,"material":material,"coverage":1.0,"hold":0.0})
@@ -84,9 +86,9 @@ func query(p:Vector3,motion:Vector3=Vector3.ZERO,include_trees:bool=true)->Physi
 	if not include_trees:excludes.append_array(tree_rids)
 	q.exclude=excludes
 	return q
-func safe_distance(focus:Vector3,wanted:Vector3)->float:
+func safe_distance(focus:Vector3,wanted:Vector3,include_trees:bool=false)->float:
 	var motion:=wanted-focus
-	var r:=get_world_3d().direct_space_state.cast_motion(query(focus,motion,false))
+	var r:=get_world_3d().direct_space_state.cast_motion(query(focus,motion,include_trees))
 	hard_samples+=1
 	if r.size()>=2 and r[0]<.9999:
 		blocked_samples+=1
@@ -216,24 +218,43 @@ func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 	var safe_len:=safe_distance(anchor,wanted)
 	var safe_ratio:float=clampf(safe_len/maxf(.001,anchor.distance_to(wanted)),0,1)
 	var safe:float=minf(desired,cast_length*safe_ratio)
-	if distance<0:distance=safe
-	if safe<desired-.025:recovery=.15
-	else:recovery=maxf(0,recovery-delta)
-	if safe<distance:
-		# Hard obstruction snaps inward for safety; ordinary aim zoom is damped.
-		distance=minf(lerpf(distance,safe,1.0-exp(-delta*10.0)),cast_length*safe_ratio)
-	elif recovery<=0:distance=lerpf(distance,safe,1.0-exp(-delta*5.0))
-	if safe_ratio<.999:distance=minf(distance,cast_length*safe_ratio)
-	var base:=anchor+(focus-anchor)*safe_ratio+offset*maxf(.04,distance)
-	var candidate:=solve_lens(delta,base,side,anchor)
+	var candidate: Vector3
 	var space:=get_world_3d().direct_space_state
-	if eye_initialized and hard_clear(last_eye):
-		var movement_delta:=candidate-last_eye
-		if movement_delta.length()>.001:
-			var cast:=space.cast_motion(query(last_eye,movement_delta,false))
-			if cast.size()>=2 and cast[0]<.999:
-				var limited:=last_eye+movement_delta*maxf(0.0,cast[0]-.015/maxf(.001,movement_delta.length()))
-				if clear_lens(limited):candidate=limited;hard_transit_blocks+=1
+	if not aim and aim_blend == 0.0:
+		# Sample the neighbouring orbit as well as the current ray so the boom
+		# starts folding before the edge of a pillar or trunk reaches the lens.
+		var clearance := safe_distance(anchor, anchor + offset * desired, true)
+		var target := clearance
+		for i in range(1,9):
+			var angle := float(i) * .09
+			for sign_value: float in [-1.0,1.0]:
+				var direction := offset.rotated(Vector3.UP,angle * sign_value)
+				var nearby := safe_distance(anchor,anchor + direction * desired,true)
+				target = minf(target,nearby + angle * 3.0)
+		if distance < 0.0: distance = target
+		var rate := 15.0 if target < distance else 5.0
+		distance = minf(clearance,lerpf(distance,target,1.0-exp(-rate*delta)))
+		candidate = anchor + offset * distance
+		avoid_shift = Vector2.ZERO
+		recovery = 0.0
+	else:
+		if distance<0:distance=safe
+		if safe<desired-.025:recovery=.15
+		else:recovery=maxf(0,recovery-delta)
+		if safe<distance:
+			# Hard obstruction snaps inward for safety; ordinary aim zoom is damped.
+			distance=minf(lerpf(distance,safe,1.0-exp(-delta*10.0)),cast_length*safe_ratio)
+		elif recovery<=0:distance=lerpf(distance,safe,1.0-exp(-delta*5.0))
+		if safe_ratio<.999:distance=minf(distance,cast_length*safe_ratio)
+		var base:=anchor+(focus-anchor)*safe_ratio+offset*maxf(.04,distance)
+		candidate=solve_lens(delta,base,side,anchor)
+		if eye_initialized and hard_clear(last_eye):
+			var movement_delta:=candidate-last_eye
+			if movement_delta.length()>.001:
+				var cast:=space.cast_motion(query(last_eye,movement_delta,false))
+				if cast.size()>=2 and cast[0]<.999:
+					var limited:=last_eye+movement_delta*maxf(0.0,cast[0]-.015/maxf(.001,movement_delta.length()))
+					if clear_lens(limited):candidate=limited;hard_transit_blocks+=1
 	if not clear_lens(candidate):unsafe_samples+=1
 	var line:=PhysicsRayQueryParameters3D.create(anchor,candidate,2,[actor.get_rid()])
 	var hit:=space.intersect_ray(line)
