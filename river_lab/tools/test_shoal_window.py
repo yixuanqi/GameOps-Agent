@@ -66,25 +66,26 @@ def listen(label):
 def settle_axis(axis, target):
     game.walk(axis,target)
     time.sleep(.35)
-    for _ in range(15):
+    for attempt in range(30):
         actual=float(rows()[-1][axis+1])
         if abs(actual-target)<.22:
             return
         positive,negative=(("w","s"),("d","a"))[axis]
         button=positive if target>actual else negative
-        game.key("keydown",button)
-        try:
-            time.sleep(min(.13,abs(actual-target)/4.))
-        finally:
-            game.key("keyup",button)
-        time.sleep(.35)
+        # A cardinal tap can advance half a metre in a software-rendered frame.
+        # Alternate the transverse key to reduce travel per tick without drifting.
+        transverse=(("a","d"),("w","s"))[axis][attempt%2]
+        game.key("keydown",button,"keydown",transverse,"sleep","0.045","keyup",button,"keyup",transverse)
+        time.sleep(.5)
     raise AssertionError(("foot placement",target,rows()[-1]))
 
 def foot(end):
     settle_axis(1,32.8+end*1.12)
     expect(lambda: int(rows()[-1][5])==end and abs(float(rows()[-1][6])+end*.14)<.008,"tilt or level")
     time.sleep(1.5)
+    turn(1.5708)
     frame({-1:"stone-cup",0:"center",1:"hollow-log"}[end])
+    turn(-1.5708)
 
 with game.log.open("w") as output:
     proc=subprocess.Popen([os.environ["GODOT_BIN"],"--path",str(game.root),"--resolution","800x450","--position","0,0","--","--mill-trace"],stdout=output,stderr=subprocess.STDOUT)
