@@ -14,6 +14,7 @@ var clips:Dictionary={}
 var active_clip:String=""
 var cave_mesh:MeshInstance3D
 var cave_inside:bool=false
+var texture_cache:Dictionary={}
 const STEP: float = 2.0
 const BRIDGE_Z: float = 16.0
 const SEED: int = 20261208
@@ -39,7 +40,7 @@ func base_h(x: float, z: float) -> float:
 	ripple += roughness
 	return 3.0 + (hill + west + ripple)*(1.0-exp(-pow(d/13.0,2.0))) - 4.6*exp(-pow(d/6.0,2.0))
 func cave_x(z:float)->float:
-	return -38.0+1.25*sin((z-CAVE_END)*PI/(CAVE_START-CAVE_END))
+	return -38.0+1.65*sin((z-CAVE_END)*PI/(CAVE_START-CAVE_END))
 func h(x:float,z:float)->float:
 	var y:=base_h(x,z)
 	var cz:=clampf(z,CAVE_END-3.0,CAVE_START+3.0)
@@ -81,6 +82,16 @@ func emit_vertex(st: SurfaceTool,x: float,z: float) -> void:
 	st.set_normal(Vector3(h(x-0.5,z)-h(x+0.5,z),1.0,h(x,z-0.5)-h(x,z+0.5)).normalized())
 	st.set_uv(Vector2(x,z)*0.5)
 	st.add_vertex(Vector3(x,h(x,z),z))
+func map_texture(role:String,normal:bool=false)->Texture2D:
+	if texture_cache.has(role):return texture_cache[role] as Texture2D
+	var tex:=load(catalog[role]) as Texture2D
+	var image:=tex.get_image()
+	if image!=null:
+		if image.is_compressed():image.decompress()
+		if not image.has_mipmaps():image.generate_mipmaps(normal)
+		tex=ImageTexture.create_from_image(image)
+	texture_cache[role]=tex
+	return tex
 func build_terrain() -> void:
 	var st:=SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -101,18 +112,27 @@ func build_terrain() -> void:
 	uniform sampler2D ground_color:source_color,filter_linear_mipmap,repeat_enable;
 	uniform sampler2D ground_normal:hint_normal,filter_linear_mipmap,repeat_enable;
 	uniform sampler2D ground_rough:filter_linear_mipmap,repeat_enable;
+	uniform sampler2D rock_color:source_color,filter_linear_mipmap,repeat_enable;
+	uniform sampler2D rock_normal:hint_normal,filter_linear_mipmap,repeat_enable;
+	varying vec2 world_xz;
+	void vertex(){world_xz=(MODEL_MATRIX*vec4(VERTEX,1.0)).xz;}
 	void fragment(){
-		vec3 tex=texture(ground_color,UV).rgb;
-		ALBEDO=mix(COLOR.rgb,tex*mix(vec3(0.65,0.73,0.59),vec3(1.05,0.96,0.83),smoothstep(0.15,0.38,COLOR.r)),0.52);
-		NORMAL_MAP=texture(ground_normal,UV).rgb;
-		NORMAL_MAP_DEPTH=0.45;
-		ROUGHNESS=clamp(texture(ground_rough,UV).r,0.65,1.0);
+		vec3 tex=mix(texture(ground_color,UV).rgb,texture(ground_color,UV*0.25).rgb,0.34);
+		vec3 outside=mix(COLOR.rgb,tex*mix(vec3(0.58,0.72,0.49),vec3(0.93,0.85,0.71),smoothstep(0.15,0.38,COLOR.r)),0.46);
+		float cz=clamp(world_xz.y,-5.0,35.0);
+		float cx=-38.0+1.65*sin((cz+5.0)*3.14159265/40.0);
+		float cave_mask=(1.0-smoothstep(2.9,5.2,abs(world_xz.x-cx)))*(1.0-smoothstep(0.0,3.0,abs(world_xz.y-cz)));
+		vec3 cave_floor=texture(rock_color,UV*0.8).rgb*vec3(0.55,0.55,0.49);
+		ALBEDO=mix(outside,cave_floor,cave_mask);
+		NORMAL_MAP=mix(texture(ground_normal,UV).rgb,texture(rock_normal,UV*0.8).rgb,cave_mask);
+		NORMAL_MAP_DEPTH=0.26;
+		ROUGHNESS=mix(clamp(texture(ground_rough,UV).r,0.65,1.0),0.91,cave_mask);
 		METALLIC=0.0;
 	}"""
 	var m:=ShaderMaterial.new()
 	m.shader=sh
-	for role:String in ["ground_color","ground_normal","ground_rough"]:
-		m.set_shader_parameter(role,load(catalog[role]))
+	for role:String in ["ground_color","ground_normal","ground_rough","rock_color","rock_normal"]:
+		m.set_shader_parameter(role,map_texture(role,role.ends_with("_normal")))
 	terrain.material_override=m
 	add_child(terrain)
 	terrain.create_trimesh_collision()
@@ -150,15 +170,15 @@ func span(a:Vector3,b:Vector3,width:float) -> void:
 func build_bridge() -> void:
 	var cx:=river_x(BRIDGE_Z)
 	var left:=cx-11.0;var right:=cx+11.0
-	deck_y=maxf(h(left,BRIDGE_Z),h(right,BRIDGE_Z))+0.45
+	deck_y=maxf(surface_y(left,BRIDGE_Z),surface_y(right,BRIDGE_Z))+0.45
 	span(Vector3(left,deck_y,BRIDGE_Z),Vector3(right,deck_y,BRIDGE_Z),3.6)
-	span(Vector3(left-5.0,h(left-5.0,BRIDGE_Z)+0.1,BRIDGE_Z),Vector3(left,deck_y,BRIDGE_Z),3.6)
-	span(Vector3(right,deck_y,BRIDGE_Z),Vector3(right+5.0,h(right+5.0,BRIDGE_Z)+0.1,BRIDGE_Z),3.6)
+	span(Vector3(left-5.0,surface_y(left-5.0,BRIDGE_Z)+0.1,BRIDGE_Z),Vector3(left,deck_y,BRIDGE_Z),3.6)
+	span(Vector3(right,deck_y,BRIDGE_Z),Vector3(right+5.0,surface_y(right+5.0,BRIDGE_Z)+0.1,BRIDGE_Z),3.6)
 	for i in range(45):
 		var x:=left+i*0.5
 		box_at(Vector3(x,deck_y+0.19,BRIDGE_Z),Vector3(0.46,0.10,3.8),Color("#b38a58").lerp(Color("#7f5c40"),rng.randf_range(0,0.55)))
 	for side:float in [-1.0,1.0]:
-		box_at(Vector3(cx,deck_y+1.0,BRIDGE_Z+side*1.75),Vector3(22.0,0.14,0.14),Color("#664e3b"))
+		box_at(Vector3(cx,deck_y+1.0,BRIDGE_Z+side*1.75),Vector3(22.0,0.14,0.14),Color("#664e3b"),true)
 		for i in range(7):
 			box_at(Vector3(left+i*22.0/6.0,deck_y+0.55,BRIDGE_Z+side*1.75),Vector3(0.16,1.15,0.16),Color("#664e3b"))
 			if i%2==0:
@@ -221,11 +241,30 @@ func place(role:String,x:float,z:float,height:float,angle:float) -> void:
 	counts[role]=int(counts.get(role,0))+1
 	model_count+=1
 func populate() -> void:
-	for i in range(980):
+	# Artist-controlled landmark details first. Procedural scatter must respect them.
+	for spec:Vector3 in [Vector3(-30,49,2.9),Vector3(-32.5,44,3.2),Vector3(-35,39,3.5)]:
+		place("sapling",spec.x,spec.y,spec.z,0.4)
+	for spec:Vector3 in [Vector3(-28,47,1.6),Vector3(-19,27,2.2),Vector3(-17,9,2.4),Vector3(20,9,2.1),Vector3(40,-6,2.0),Vector3(-48,39,2.6),Vector3(-28,37,2.4)]:
+		place("scan_rock",spec.x,spec.y,spec.z,0.7)
+	if templates.has("tree_lod"):
+		for i in range(75):
+			var x:=rng.randf_range(22.0,72.0)
+			var z:=rng.randf_range(-32.0,25.0)
+			if path_distance(x,z)<4.0 or path_distance(x,z)>24.0:continue
+			place("tree_lod",x,z,rng.randf_range(4.5,7.5),rng.randf_range(0,TAU))
+			if int(counts.get("tree_lod",0))>=32:break
+		for i in range(55):
+			var x:=rng.randf_range(-45.0,-11.0)
+			var z:=rng.randf_range(19.0,70.0)
+			place("tree_lod",x,z,rng.randf_range(4.0,6.5),rng.randf_range(0,TAU))
+			if int(counts.get("tree_lod",0))>=55:break
+	for i in range(1100):
 		var x:=rng.randf_range(-116,116);var z:=rng.randf_range(-116,116)
 		var cluster:=sin(x*0.055+z*0.06)*cos(z*0.047-x*0.014)
 		if absf(x-river_x(z))<12 or path_distance(x,z)<4 or cluster<-0.12:continue
 		if Vector2(x,z).distance_to(Vector2(78,-54))<14:continue
+		# Near-field asset band uses the derived natural silhouette rather than mixed block trees.
+		if templates.has("tree_lod") and ((x>18 and x<78 and z>-36 and z<30) or (x>-46 and x<-10 and z>18 and z<70)):continue
 		place(["tree_a","tree_b","tree_c"][i%3],x,z,rng.randf_range(4.8,10.5),rng.randf_range(0,TAU))
 	for i in range(350):
 		var x:=rng.randf_range(-105,105);var z:=rng.randf_range(-105,105)
@@ -240,8 +279,7 @@ func populate() -> void:
 	for i in range(70):
 		var x:=rng.randf_range(-32.0,-12.0);var z:=rng.randf_range(29.0,63.0)
 		place("fern",x,z,rng.randf_range(0.35,0.8),rng.randf_range(0,TAU))
-	for i in range(3):
-		place("sapling",-30.0-i*2.5,49.0-i*5.0,2.9+i*0.3,0.4*i)
+
 	for i in range(12):
 		var x:=rng.randf_range(-31.0,-12.0);var z:=rng.randf_range(21.0,62.0)
 		place("scan_rock",x,z,rng.randf_range(0.9,1.8),rng.randf_range(0,TAU))
@@ -259,20 +297,23 @@ func rock_material()->ShaderMaterial:
 	void fragment(){
 		ALBEDO=texture(rock_color,UV).rgb*vec3(0.78,0.82,0.77);
 		NORMAL_MAP=texture(rock_normal,UV).rgb;
-		NORMAL_MAP_DEPTH=0.65;
+		NORMAL_MAP_DEPTH=0.42;
 		ROUGHNESS=0.88;
 		METALLIC=0.0;
 	}"""
 	var m:=ShaderMaterial.new();m.shader=sh
-	m.set_shader_parameter("rock_color",load(catalog["rock_color"]))
-	m.set_shader_parameter("rock_normal",load(catalog["rock_normal"]))
+	m.set_shader_parameter("rock_color",map_texture("rock_color"))
+	m.set_shader_parameter("rock_normal",map_texture("rock_normal",true))
 	return m
 func cave_vertex(i:int,j:int,outer:bool)->Vector3:
 	var z:=CAVE_START-float(i)*2.0
 	var a:=float(j)*PI/12.0
 	var noise:=0.18*sin(float(i)*1.27+float(j)*2.3)+0.10*cos(float(i)*0.71-float(j)*1.5)
-	var rx:=3.2+noise+(0.85 if outer else 0.0)
-	var ry:=4.2+noise+(0.85 if outer else 0.0)
+	var rx:=3.2+noise
+	var ry:=4.2+noise
+	if outer:
+		rx+=2.8+0.75*sin(float(i)*0.61+float(j)*0.53)
+		ry+=1.8+0.8*cos(float(i)*0.43+float(j)*1.13)
 	return Vector3(cave_x(z)+cos(a)*rx,surface_y(cave_x(z),z)-0.4+sin(a)*ry,z)
 func add_cave_tri(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,uv_a:Vector2,uv_b:Vector2,uv_c:Vector2)->void:
 	for k:int in range(3):
@@ -334,6 +375,10 @@ func lighting() -> void:
 	world.environment=e;add_child(world)
 	var sun:=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-47,-35,0);sun.light_energy=0.80;sun.light_color=Color("#fff1da");sun.shadow_enabled=true;sun.directional_shadow_max_distance=90;add_child(sun)
 func find_clip(names:PackedStringArray,token:String)->String:
+	var preferred:Dictionary={"idle":"Idle","walk":"Walking_A","run":"Running_A"}
+	var exact:=str(preferred.get(token,""))
+	for name:String in names:
+		if name==exact or name.ends_with("/"+exact):return name
 	for name:String in names:
 		var lower:=name.to_lower()
 		if lower.contains(token) and not lower.contains("back") and not lower.contains("left") and not lower.contains("right") and not lower.contains("combat") and not lower.contains("aim"):
@@ -367,6 +412,7 @@ func make_player() -> void:
 		anim.get_animation(name).loop_mode=Animation.LOOP_LINEAR
 	print("HERO_RIG bones=",skeleton.get_bone_count()," clips=",clips)
 	camera=Camera3D.new();camera.far=650.0;add_child(camera);camera.current=true
+	get_viewport().msaa_3d=Viewport.MSAA_2X
 func _physics_process(_delta:float)->void:
 	if not is_instance_valid(player) or not is_instance_valid(camera) or not is_instance_valid(anim):return
 	var speed:=Vector2(player.velocity.x,player.velocity.z).length()
@@ -460,7 +506,7 @@ func capture_valley(args:PackedStringArray)->void:
 		["02-river-bridge",Vector3(-24,12,32),Vector3(10,5,6)],
 		["03-forest",Vector3(36,h(36,5)+5,5),Vector3(52,h(52,-24)+1.5,-24)],
 		["04-summit",Vector3(88,h(88,-63)+9,-68),Vector3(15,8,25)],
-		["05-cave-mouth",Vector3(-38,surface_y(-38,41)+2.4,41),Vector3(-38,surface_y(-38,32)+1.7,32)],
+		["05-cave-mouth",Vector3(-39,surface_y(-39,46)+2.8,46),Vector3(-38,surface_y(-38,32)+2.2,32)],
 		["06-cave-interior",Vector3(cave_x(25),surface_y(cave_x(25),25)+2.2,25),Vector3(cave_x(10),surface_y(cave_x(10),10)+1.8,10)],
 		["07-character",Vector3(-26,surface_y(-26,58)+2.0,61.5),Vector3(-26,surface_y(-26,58)+0.95,58)],
 		["08-material-detail",Vector3(-27,surface_y(-27,48)+1.8,51),Vector3(-27,surface_y(-27,48)+0.5,46)]
