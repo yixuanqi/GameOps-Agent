@@ -131,7 +131,7 @@ func rotate_bone_to(bone:int,from:Vector3,to:Vector3)->void:
 	if parent>=0:parent_q=skeleton.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
 	skeleton.set_bone_pose_rotation(bone,(parent_q.inverse()*q*parent_q*skeleton.get_bone_pose_rotation(bone)).normalized())
 	skeleton.force_update_all_bone_transforms()
-func solve_arm(side:String,target_world:Vector3)->void:
+func solve_arm(side:String,target_world:Vector3,pole_style:int=0)->void:
 	var wrist:int=audit.indices["hand."+side]
 	var lower:int=audit.indices["lowerarm."+side]
 	var upper:=skeleton.get_bone_parent(lower)
@@ -148,6 +148,14 @@ func solve_arm(side:String,target_world:Vector3)->void:
 	var dist:=clampf(t.length(),absf(l1-l2)+epsilon,l1+l2-epsilon)
 	var along:float=(l1*l1-l2*l2+dist*dist)/(2.0*dist)
 	var bend:Vector3=(b-a)-dir*(b-a).dot(dir)
+	if pole_style>0:
+		# Use the actual shoulder side and a low elbow pole instead of folding toward the helmet.
+		var outward:=skeleton.to_global(a)-global_position
+		outward.y=0.0
+		var pole:=outward.normalized()+Vector3.DOWN*(.65 if pole_style==1 else .15)
+		if pole_style==2:pole+=Vector3(land_direction.x,0,land_direction.y)*.50
+		var local:=skeleton.global_basis.inverse()*pole
+		bend=local-dir*local.dot(dir)
 	if bend.length_squared()<.00000001:bend=dir.cross(Vector3.UP)
 	if bend.length_squared()<.00000001:bend=dir.cross(Vector3.RIGHT)
 	var elbow:=a+dir*along+bend.normalized()*sqrt(maxf(0.0,l1*l1-along*along))
@@ -179,29 +187,39 @@ func align_bow_pose(delta:float)->void:
 		if upper>=0:saved[upper]=skeleton.get_bone_pose_rotation(upper)
 	var best:Dictionary={}
 	var best_angle:float=999.0
-	# Try the source draw distance first; shorter alternatives are used only if reach or head clearance requires it.
-	for length:float in [original_length,.42,.31,.55,.24]:
-		for bone:int in saved:skeleton.set_bone_pose_rotation(bone,saved[bone])
-		skeleton.force_update_all_bone_transforms()
-		var wish:=launch_direction(middle)
-		for i:int in range(3):
-			wish=launch_direction(middle+wish*(.415-length*.5))
-		var wanted_l:=middle+wish*length*.5-Vector3.UP*.052
-		var wanted_r:=middle-wish*length*.5
-		solve_arm("l",wanted_l);solve_arm("r",wanted_r)
-		var actual_rest:=audit.pos("hand.l")+Vector3.UP*.052
-		var actual_draw:=audit.pos("hand.r")
-		var actual:=actual_rest-actual_draw
-		if actual.length()<.20:continue
-		var axis:=actual.normalized()
-		var center:=actual_draw+axis*(maxf(.83,actual.length()+.13)*.5)
-		var angle:=rad_to_deg(axis.angle_to(launch_direction(center)))
-		if angle>=best_angle:continue
-		var safety:=swim_audit.measure()
-		if not bool(safety.get("valid",false)) or int(safety.get("inside_vertices",1))>0:continue
-		best_angle=angle;best.clear()
-		for bone:int in saved:best[bone]=skeleton.get_bone_pose_rotation(bone)
-		if angle<3.0:break
+	# Low aim needs both hands below the helmet; choose among real reachable stance centers
+	# and outward elbow poles. No pose is accepted with distal head penetration.
+	var flat:=Vector3(desired.x,0,desired.z).normalized()
+	var centers:Array[Vector3]=[middle,middle+Vector3.DOWN*.12,middle+Vector3.DOWN*.22,middle+Vector3.DOWN*.12+flat*.16,middle+Vector3.DOWN*.28+flat*.10,middle+flat*.20]
+	if desired.y<-.25:
+		centers=[middle+Vector3.DOWN*.14,middle+Vector3.DOWN*.24,middle+Vector3.DOWN*.18+flat*.12,middle,middle+Vector3.DOWN*.31,middle+flat*.18]
+	var solved:bool=false
+	for center_candidate:Vector3 in centers:
+		for pole:int in [0,1,2]:
+			for length:float in [original_length,.42,.31,.55,.24]:
+				for bone:int in saved:skeleton.set_bone_pose_rotation(bone,saved[bone])
+				skeleton.force_update_all_bone_transforms()
+				var wish:=launch_direction(center_candidate)
+				for i:int in range(4):
+					wish=launch_direction(center_candidate+wish*(.415-length*.5))
+				var wanted_l:=center_candidate+wish*length*.5-Vector3.UP*.052
+				var wanted_r:=center_candidate-wish*length*.5
+				solve_arm("l",wanted_l,pole);solve_arm("r",wanted_r,pole)
+				var actual_rest:=audit.pos("hand.l")+Vector3.UP*.052
+				var actual_draw:=audit.pos("hand.r")
+				var actual:=actual_rest-actual_draw
+				if actual.length()<.20:continue
+				var axis:=actual.normalized()
+				var center:=actual_draw+axis*(maxf(.83,actual.length()+.13)*.5)
+				var angle:=rad_to_deg(axis.angle_to(launch_direction(center)))
+				if angle>=best_angle:continue
+				var safety:=swim_audit.measure()
+				if not bool(safety.get("valid",false)) or int(safety.get("inside_vertices",1))>0:continue
+				best_angle=angle;best.clear()
+				for bone:int in saved:best[bone]=skeleton.get_bone_pose_rotation(bone)
+				if angle<3.0:solved=true;break
+			if solved:break
+		if solved:break
 	if best.is_empty():
 		aim_alignment_fallbacks+=1
 		for bone:int in saved:skeleton.set_bone_pose_rotation(bone,saved[bone])
