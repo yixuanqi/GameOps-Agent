@@ -14,7 +14,6 @@ var clips:Dictionary={}
 var active_clip:String=""
 var cave_mesh:MeshInstance3D
 var cave_inside:bool=false
-var force_rule_fail:bool=false
 const STEP: float = 2.0
 const BRIDGE_Z: float = 16.0
 const SEED: int = 20261208
@@ -91,6 +90,7 @@ func build_terrain() -> void:
 			var z: float=-SIZE+iz*STEP
 			emit_vertex(st,x,z);emit_vertex(st,x+STEP,z);emit_vertex(st,x,z+STEP)
 			emit_vertex(st,x+STEP,z);emit_vertex(st,x+STEP,z+STEP);emit_vertex(st,x,z+STEP)
+	st.generate_tangents()
 	st.index()
 	var mesh:=st.commit()
 	var terrain:=MeshInstance3D.new()
@@ -409,7 +409,11 @@ func test_valley()->void:
 	var ground_ok:=player.is_on_floor()
 	var rig_ok:=skeleton.get_bone_count()>10 and clips.size()==3 and anim.is_playing()
 	var start:=player.position.x
+	player.set("speed",3.0)
 	Input.action_press("move_right")
+	for i in range(24):await get_tree().physics_frame
+	var walking_ok:=active_clip==clips["walk"] and anim.is_playing()
+	player.set("speed",6.0)
 	for i in range(24):await get_tree().physics_frame
 	var running_ok:=active_clip==clips["run"] and anim.is_playing()
 	Input.action_release("move_right")
@@ -439,9 +443,9 @@ func test_valley()->void:
 	for i in range(455):await get_tree().physics_frame
 	Input.action_release("move_forward")
 	var traversed:=player.position.z<CAVE_END and player.is_on_floor()
-	var ok:=ground_ok and moved and bridge_ok and crossing and model_count>150 and contacts_ok and overlaps==0 and rig_ok and running_ok and cave_collision and traversed
+	var ok:=ground_ok and moved and bridge_ok and crossing and model_count>150 and contacts_ok and overlaps==0 and rig_ok and walking_ok and running_ok and cave_collision and traversed
 	ok=ok and int(counts.get("fern",0))>0 and int(counts.get("scan_rock",0))>0 and int(counts.get("sapling",0))>0
-	print("QUALITY_TEST ground=",ground_ok," move=",moved," bridge=",bridge_ok," cross=",crossing," models=",model_count," contacts=",contacts_ok," overlaps=",overlaps," rig=",rig_ok," run=",running_ok," cave_collision=",cave_collision," cave_traversed=",traversed," end=",player.position," PASS=",ok)
+	print("QUALITY_TEST ground=",ground_ok," move=",moved," bridge=",bridge_ok," cross=",crossing," models=",model_count," contacts=",contacts_ok," overlaps=",overlaps," rig=",rig_ok," walk=",walking_ok," run=",running_ok," cave_collision=",cave_collision," cave_traversed=",traversed," end=",player.position," PASS=",ok)
 	var args:=OS.get_cmdline_user_args()
 	var index:=args.find("--report")
 	if index>=0 and index+1<args.size():
