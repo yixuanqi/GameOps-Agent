@@ -49,6 +49,24 @@ jobs:
         with:
           name: Riverbend-Windows
           path: /tmp/Riverbend/
+      - name: Check mill wall sections in the exported scene
+        run: |
+          probe="$PWD/river_lab/tests/mill_wall_seam.gd"
+          mkdir -p river_lab/reports/seam
+          export MILL_SEAM_PNG="$PWD/river_lab/reports/seam/after.png"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$GODOT_BIN" --main-pack /tmp/Riverbend/Riverbend.pck --resolution 800x450 --script "$probe" -- --picture | tee river_lab/reports/seam/pass.log
+          grep -F 'MILL_SEAM samples=30 failures=0' river_lab/reports/seam/pass.log
+          set +e
+          "$GODOT_BIN" --headless --main-pack /tmp/Riverbend/Riverbend.pck --script "$probe" -- --duplicate-wall > river_lab/reports/seam/negative.log 2>&1
+          status=$?
+          set -e
+          test "$status" = 1
+          grep -F 'MILL_SEAM samples=30 failures=30' river_lab/reports/seam/negative.log
+          echo "$GITHUB_SHA" > river_lab/reports/seam/revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mill-wall-sections
+          path: river_lab/reports/seam
       - name: Capture previous geometry from matched spawn camera
         run: |
           git fetch --depth=1 origin f3026837df69f0dce636191d9cba00e31de10ced

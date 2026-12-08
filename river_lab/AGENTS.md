@@ -42,3 +42,6 @@ Read V0.9.2 in PLAYABLE_CONTRACT.md. Do not conflate player physics with camera 
 
 ## V0.9.3 aim locomotion correction
 Read V0.9.3 PLAYABLE_CONTRACT.md. Lower body is layered independently while aiming; planted/swing ankle targets use physical displacement and actual rig. Run legacy-red/new-green four-direction foot measurements and genuine OS RMB movement; preserve all camera, bow, death and water gates. Verify actual captures and distinguish ankle proxy from exact sole contact.
+
+## Playable world construction
+Read [WORLD_BUILD_CONTRACT.md](WORLD_BUILD_CONTRACT.md) before placing or changing terrain, prefab assemblies, movement or camera proxies. Run the applicable cross-section and ordinary-input route checks.

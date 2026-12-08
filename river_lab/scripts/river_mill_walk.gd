@@ -121,7 +121,8 @@ func make_mill()->void:
 		var spoke:=Node3D.new();wheel.add_child(spoke);spoke.rotation.x=TAU*i/10.0
 		box(spoke,Vector3(.19,1.14,.13),Vector3(0,.60,0),"#83563a")
 		box(spoke,Vector3(.62,.21,.38),Vector3(0,1.24,0),"#b38049" if i%2==0 else "#93613d")
-	box(wheel,Vector3(.76,.32,.32),Vector3.ZERO,"#694833")
+	# Preserve the exposed end and seat the inner axle 40 mm inside the west wall.
+	box(wheel,Vector3(.92,.32,.32),Vector3(.08,0,0),"#694833")
 	lever=Node3D.new();add_child(lever);lever.position=Vector3(HANDLE.x,surface_y(HANDLE.x,HANDLE.y),HANDLE.y)
 	box(lever,Vector3(.33,.8,.32),Vector3(0,.37,0),"#765339")
 	box(lever,Vector3(.51,.14,.13),Vector3(0,.8,0),"#d59b53")
