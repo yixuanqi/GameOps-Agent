@@ -14,6 +14,19 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public class RiverInput {
+ public delegate bool EachWindow(IntPtr hwnd,IntPtr data);
+ [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow cb,IntPtr data);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int max);
+ public static IntPtr GameWindow(int pid) {
+   IntPtr found=IntPtr.Zero;
+   EnumWindows((h,d)=>{uint owner;GetWindowThreadProcessId(h,out owner);
+     if(owner==pid){var c=new System.Text.StringBuilder(256);GetClassName(h,c,256);
+       Console.WriteLine("Game HWND "+h+" class="+c);
+       if(c.ToString()=="Engine" || c.ToString().Contains("Godot")) found=h;}
+     return true;},IntPtr.Zero);
+   return found;
+ }
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, UIntPtr w, IntPtr l);
  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -37,23 +50,33 @@ function Wait-Log([string]$pattern,[int]$count) {
   throw "Missing window evidence $pattern x$count"
 }
 function Press([byte]$vk,[byte]$scan,[int]$ms) {
-  [RiverInput]::PostMessage($run.MainWindowHandle,0x100,[UIntPtr]$vk,[IntPtr](1 + ([int]$scan -shl 16))) | Out-Null
+  [RiverInput]::PostMessage($gameWindow,0x100,[UIntPtr]$vk,[IntPtr](1 + ([int]$scan -shl 16))) | Out-Null
   Start-Sleep -Milliseconds $ms
-  [RiverInput]::PostMessage($run.MainWindowHandle,0x101,[UIntPtr]$vk,[IntPtr](-1073741823 + ([int]$scan -shl 16))) | Out-Null
+  [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]$vk,[IntPtr](-1073741823 + ([int]$scan -shl 16))) | Out-Null
 }
 try {
   $spawn='MILL_WALK_READY manual=true spawn=\(-9\.1, [0-9.]+, 5\.3\)'
   Wait-Log $spawn 1
+  Wait-Log 'MILL_WINDOW_SETTLED' 1
   $run.Refresh()
-  if ($run.MainWindowHandle -eq 0) { throw 'No native game window' }
-  [RiverInput]::SetForegroundWindow($run.MainWindowHandle) | Out-Null
-  Press 87 17 1600
-  Wait-Log 'MILL_MANUAL_DEPART' 1
-  Press 82 19 120
+  $gameWindow = [RiverInput]::GameWindow($run.Id)
+  if ($gameWindow -eq [IntPtr]::Zero) { $gameWindow = $run.MainWindowHandle }
+  if ($gameWindow -eq [IntPtr]::Zero) { throw 'No native game window' }
+  [RiverInput]::SetForegroundWindow($gameWindow) | Out-Null
+  Press 82 19 500
   Wait-Log $spawn 2
-  Press 68 32 1600
-  Wait-Log 'MILL_MANUAL_DEPART' 2
-  Write-Output 'WINDOWS_FRESH_LAUNCH_MOVE_RESET_MOVE PASS'
+  Wait-Log 'MILL_WINDOW_SETTLED' 2
+  [RiverInput]::keybd_event(87,17,0,[UIntPtr]::Zero)
+  try {
+    [RiverInput]::PostMessage($gameWindow,0x100,[UIntPtr]87,[IntPtr]0x110001) | Out-Null
+    Wait-Log 'MILL_MANUAL_DEPART' 1
+  } finally {
+    [RiverInput]::keybd_event(87,17,2,[UIntPtr]::Zero)
+    [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]87,[IntPtr](-1072627711)) | Out-Null
+  }
+  Press 82 19 500
+  Wait-Log $spawn 3
+  Write-Output 'WINDOWS_FRESH_LAUNCH_RESET_MOVE_RESET PASS'
 } finally {
   (Read-Log) | Set-Content mill-windows-input.log
   Get-Content $stdout -ErrorAction SilentlyContinue | Add-Content mill-windows-input.log

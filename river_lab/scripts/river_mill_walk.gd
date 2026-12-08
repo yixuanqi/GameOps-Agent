@@ -12,6 +12,8 @@ var channel_bed: Array[MeshInstance3D] = []
 var pond_frog: Node3D
 var frog_clips: AnimationPlayer
 var departure_logged := false
+var ready_frame := 0
+var input_ready_logged := false
 var pool: MeshInstance3D
 var channel_plank: MeshInstance3D
 var music_enabled := true
@@ -130,6 +132,7 @@ func _ready()->void:
 	action_hint.add_theme_constant_override("shadow_offset_x",2)
 	action_hint.add_theme_constant_override("shadow_offset_y",2)
 	manual_hint.get_parent().add_child(action_hint)
+	ready_frame = Engine.get_physics_frames()
 	mill_event("MILL_WALK_READY manual=%s spawn=%s" % [str(not auto_mode), str(hero.position)])
 
 func open_mill_gate()->bool:
@@ -188,6 +191,10 @@ func _physics_process(delta:float)->void:
 	super._physics_process(delta)
 	if not scene_ok:return
 	update_mill(delta)
+	if OS.get_environment("RIVER_WINDOW_EVIDENCE") == "1" and not input_ready_logged and Engine.get_physics_frames() - ready_frame >= 60 and Engine.get_frames_drawn() > 4:
+		input_ready_logged = true
+		mill_event("MILL_WINDOW_SETTLED")
+
 	if not departure_logged and Vector2(hero.position.x, hero.position.z).distance_to(Vector2(-9.1, 5.3)) > 1.0:
 		departure_logged = true
 		mill_event("MILL_MANUAL_DEPART %s" % str(hero.position))
