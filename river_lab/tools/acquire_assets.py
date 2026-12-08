@@ -186,3 +186,6 @@ with tempfile.TemporaryDirectory() as tmp:
 (REPORT/'asset-manifest.json').write_text(json.dumps(manifest,indent=2))
 (REPORT/'dependency-hashes.json').write_text(json.dumps({p.relative_to(ROOT).as_posix():sha(p) for p in sorted(OUT.rglob('*')) if p.is_file()},indent=2))
 print('LOWPOLY_ASSETS_READY',len(manifest),flush=True)
+
+# New main playable scene requires original mature assets. Separate catalog preserves old whitelist.
+subprocess.run(["python",str(ROOT/"tools"/"acquire_playable_assets.py")],check=True)
