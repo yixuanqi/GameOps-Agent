@@ -35,6 +35,12 @@ var settle_frames:int=0
 var travel:float=0.0
 var max_ankle_delta:float=0.0
 var trace:Array[Dictionary]=[]
+var authored_support:int=-1
+var authored_anchor:=Vector3.ZERO
+var authored_contact_weight:float=0.0
+var authored_contact_ticks:int=0
+var authored_support_switches:int=0
+var authored_previous_direction:=Vector2.ZERO
 func setup(body:CharacterBody3D,rig:Skeleton3D,model_root:Node3D)->bool:
 	actor=body;sk=rig;visual=model_root;visual_y=visual.position.y
 	sk.force_update_all_bone_transforms()
@@ -64,6 +70,8 @@ func ground_target(index:int,lead:Vector3=Vector3.ZERO)->Vector3:
 func reset()->void:
 	if is_instance_valid(visual):visual.position.y=visual_y
 	active=false;swing=-1;next_leg=0;swing_time=0;crouch=0
+	authored_support=-1;authored_contact_weight=0.0
+	authored_previous_direction=Vector2.ZERO
 func rotate_joint(bone:int,from:Vector3,to:Vector3)->void:
 	if from.length_squared()<.00000001 or to.length_squared()<.00000001:return
 	var q:=Quaternion(from.normalized(),to.normalized())
@@ -72,7 +80,7 @@ func rotate_joint(bone:int,from:Vector3,to:Vector3)->void:
 	if parent>=0:parent_q=sk.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
 	sk.set_bone_pose_rotation(bone,(parent_q.inverse()*q*parent_q*sk.get_bone_pose_rotation(bone)).normalized())
 	sk.force_update_all_bone_transforms()
-func solve_leg(index:int,target:Vector3)->void:
+func solve_leg(index:int,target:Vector3,preserve_authored:bool=false)->void:
 	var leg:Dictionary=legs[index]
 	var upper:int=leg["thigh"];var lower:int=leg["shin"];var foot:int=leg["foot"]
 	var a:=sk.get_bone_global_pose(upper).origin
@@ -87,9 +95,12 @@ func solve_leg(index:int,target:Vector3)->void:
 	var length:=clampf(d.length(),absf(l1-l2)+eps,l1+l2-eps)
 	var along:float=(l1*l1-l2*l2+length*length)/(2.0*length)
 	# Knees bend forward relative to the body, including lateral/backward steps.
-	var pole:=sk.global_basis.inverse()*visual.global_basis.z.normalized()
+	var original_foot:=sk.get_bone_global_pose(foot).basis.orthonormalized().get_rotation_quaternion()
+	var pole:=(b-a) if preserve_authored else sk.global_basis.inverse()*visual.global_basis.z.normalized()
 	var bend:=pole-axis*pole.dot(axis)
-	if bend.length_squared()<.00000001:bend=(b-a)-axis*(b-a).dot(axis)
+	if bend.length_squared()<.00000001:
+		var fallback:=sk.global_basis.inverse()*visual.global_basis.z.normalized() if preserve_authored else b-a
+		bend=fallback-axis*fallback.dot(axis)
 	if bend.length_squared()<.00000001:bend=axis.cross(Vector3.RIGHT)
 	var knee:=a+axis*along+bend.normalized()*sqrt(maxf(0,l1*l1-along*along))
 	rotate_joint(upper,b-a,knee-a)
@@ -97,7 +108,7 @@ func solve_leg(index:int,target:Vector3)->void:
 	var actual_foot:=sk.get_bone_global_pose(foot).origin
 	rotate_joint(lower,actual_foot-actual_knee,a+axis*length-actual_knee)
 	var parent_q:=sk.get_bone_global_pose(lower).basis.orthonormalized().get_rotation_quaternion()
-	var wanted:Quaternion=neutral_foot_basis[foot]
+	var wanted:Quaternion=original_foot if preserve_authored else neutral_foot_basis[foot]
 	sk.set_bone_pose_rotation(foot,(parent_q.inverse()*wanted).normalized())
 	sk.force_update_all_bone_transforms()
 func start_step(index:int,v:Vector3,moving:bool)->void:
@@ -167,5 +178,35 @@ func apply(delta:float,displacement:Vector3,allow_move:bool)->void:
 		previous_feet[i]=actual[i]
 	if trace.size()<2400:
 		trace.append({"root":str(actor.global_position),"left":str(actual[0]),"right":str(actual[1]),"swing":moving_leg,"moving":moving,"speed":v.length()})
+func correct_imported_contact(delta:float,displacement:Vector3,grounded:bool)->void:
+	var direction:=Vector2(displacement.x,displacement.z)
+	if not grounded or direction.length()/maxf(delta,.001)<.05:
+		authored_support=-1;authored_contact_weight=0.0
+		authored_previous_direction=Vector2.ZERO
+		return
+	var feet:Array[Vector3]=[foot_world(0),foot_world(1)]
+	var grounds:Array[float]=[]
+	for index:int in range(2):
+		var p:=feet[index]
+		grounds.append(float(actor.get("world").call("surface_y",p.x,p.z))+ankle_clearances[index])
+	var low:int=0 if feet[0].y-grounds[0]<=feet[1].y-grounds[1] else 1
+	var transfer:=authored_support<0
+	if not transfer and low!=authored_support:
+		# Transfer only once the authored swing visibly moves above the other foot.
+		var gap:=feet[authored_support].y-grounds[authored_support]-(feet[low].y-grounds[low])
+		transfer=gap>.03
+	if not transfer:
+		var raw:=feet[authored_support]
+		# A sharp reversal or unreachable anchor releases the constraint; it never drags the character.
+		transfer=Vector2(raw.x-authored_anchor.x,raw.z-authored_anchor.z).length()>.29 or (authored_previous_direction.length_squared()>0 and direction.normalized().dot(authored_previous_direction)<-.35)
+	if transfer:
+		authored_support=low
+		authored_anchor=Vector3(feet[low].x,grounds[low],feet[low].z)
+		authored_contact_weight=0.0
+		authored_support_switches+=1
+	authored_previous_direction=direction.normalized()
+	authored_contact_weight=move_toward(authored_contact_weight,1.0,delta*15.0)
+	solve_leg(authored_support,feet[authored_support].lerp(authored_anchor,authored_contact_weight),true)
+	authored_contact_ticks+=1
 func report()->Dictionary:
-	return {"moving_frames":movement_frames,"steps_left":steps[0],"steps_right":steps[1],"travel_m":travel,"stance_samples":stance_samples,"stance_mean_slip_per_tick_m":stance_slip/maxi(stance_samples,1),"stance_peak_slip_m":stance_peak,"mean_plant_error_m":plant_error_sum/maxi(stance_samples,1),"max_plant_error_m":max_plant_error,"max_lift_m":max_lift,"settled_count":settle_frames,"active":active,"swing":swing,"ankle_clearances_m":ankle_clearances,"max_ankle_delta_m":max_ankle_delta}
+	return {"authored_contact_ticks":authored_contact_ticks,"authored_support_switches":authored_support_switches,"moving_frames":movement_frames,"steps_left":steps[0],"steps_right":steps[1],"travel_m":travel,"stance_samples":stance_samples,"stance_mean_slip_per_tick_m":stance_slip/maxi(stance_samples,1),"stance_peak_slip_m":stance_peak,"mean_plant_error_m":plant_error_sum/maxi(stance_samples,1),"max_plant_error_m":max_plant_error,"max_lift_m":max_lift,"settled_count":settle_frames,"active":active,"swing":swing,"ankle_clearances_m":ankle_clearances,"max_ankle_delta_m":max_ankle_delta}

@@ -90,6 +90,7 @@ func run()->void:
 	checks["four_directions"]=all_dirs
 	if experimental:
 		checks["imported_layer_used"]=world.hero.use_aim_v094 and world.hero.aim_v094_animated_ticks>=140
+		checks["imported_contact_used"]=report["authored_contact_ticks"]>=140 and report["authored_support_switches"]>=5
 		checks["stop_settle"]=results.all(func(row):return row["settled"] and row["stop_drift_m"]<.025)
 	else:
 		checks["real_steps"]=report["steps_left"]>=4 and report["steps_right"]>=4 and report["moving_frames"]>=140

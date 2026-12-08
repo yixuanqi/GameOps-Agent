@@ -436,7 +436,10 @@ func finish_input_smoke()->void:
 	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
 	checks["release_direction"]=a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>5
 	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
-	checks["aim_walk_os"]=hero.aim_gait.movement_frames>=72 and hero.aim_gait.steps[0]>=1 and hero.aim_gait.steps[1]>=1
+	if hero.use_aim_v094:
+		checks["aim_walk_os"]=hero.aim_v094_animated_ticks>=72 and hero.aim_gait.authored_contact_ticks>=72 and hero.aim_gait.authored_support_switches>=4
+	else:
+		checks["aim_walk_os"]=hero.aim_gait.movement_frames>=72 and hero.aim_gait.steps[0]>=1 and hero.aim_gait.steps[1]>=1
 	for key:String in aim_walk_input_ticks:checks["aim_walk_os"]=bool(checks["aim_walk_os"]) and int(aim_walk_input_ticks[key])>=18
 	checks["aim_composition"]=orbit_camera.composition_samples>=30 and orbit_camera.composition_bad==0 and orbit_camera.min_aim_distance>3.2
 	checks["aim_orbit_facing"]=hero.view_facing_samples>=60 and hero.view_facing_bad==0 and hero.view_arrow_backwards==0 and hero.view_target_min_m>1.0 and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0
@@ -572,7 +575,8 @@ func _physics_process(delta:float)->void:
 				sprint_release_logged=true;print("OS_SPRINT_RELEASED")
 		if hero.state=="bow_aim" and hero.aim_charge>=.45 and input_smoke and not bow_held_logged:
 			bow_held_logged=true;print("OS_BOW_HELD");request_capture("bow-nocked-aim")
-		if input_smoke and hero.state=="bow_aim" and hero.aim_gait.active and distance_xz(hero.position,prior_position)>.004:
+		var stepping:bool=hero.aim_layer_v094.weight>.05 if hero.use_aim_v094 else hero.aim_gait.active
+		if input_smoke and hero.state=="bow_aim" and stepping and distance_xz(hero.position,prior_position)>.004:
 			for key:int in [KEY_W,KEY_S,KEY_A,KEY_D]:
 				if not bool(held.get(key,false)):continue
 				var name:=OS.get_keycode_string(key).to_lower()

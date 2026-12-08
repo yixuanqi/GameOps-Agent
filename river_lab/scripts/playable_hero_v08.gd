@@ -9,6 +9,7 @@ const V094_CLIPS:Dictionary={"forward":"Walking_A","backward":"Walking_Backwards
 	"left":"Running_Strafe_Left","right":"Running_Strafe_Right"}
 var aim_layer_v094:=AimLayerV094.new()
 var use_aim_v094:bool=false
+var use_aim_v094_contact:bool=true
 var aim_v094_animated_ticks:int=0
 const TREAD:String="River_Tread_Authored"
 const AIM:String="River_Bow_Aim"
@@ -104,6 +105,7 @@ func tune_combat()->bool:
 	if not aim_gait.setup(self,skeleton,visual):push_error("Aim lower-body rig admission failed");return false
 	legacy_aim_slide="--legacy-aim-slide" in OS.get_cmdline_user_args()
 	use_aim_v094=not legacy_aim_slide and "--aim-v094" in OS.get_cmdline_user_args()
+	use_aim_v094_contact=not "--aim-v094-no-contact" in OS.get_cmdline_user_args()
 	if use_aim_v094 and not aim_layer_v094.setup(skeleton,anim,V094_CLIPS):
 		push_error("V0.9.4 aim preview requires the four imported directional clips")
 		return false
@@ -326,9 +328,10 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 			var planar_speed:=Vector3(displacement.x,0,displacement.z)/maxf(delta,.001)
 			var local:=visual.global_basis.orthonormalized().inverse()*planar_speed
 			aim_layer_v094.apply(delta,Vector2(local.x,local.z))
+			if use_aim_v094_contact:aim_gait.correct_imported_contact(delta,displacement,true)
 			if planar_speed.length()>.05 and aim_layer_v094.weight>0:aim_v094_animated_ticks+=1
 		else:
-			aim_layer_v094.reset()
+			aim_layer_v094.reset();aim_gait.correct_imported_contact(delta,Vector3.ZERO,false)
 	elif not legacy_aim_slide:
 		aim_gait.apply(delta,displacement,state=="bow_aim" and is_on_floor())
 	if state=="bow_aim" or bow_release_pending:

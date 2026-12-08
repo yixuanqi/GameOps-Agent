@@ -25,6 +25,10 @@ run('export',[engine,'--headless','--path',root,'--export-release','Windows Desk
 assert exe.is_file() and (build/'RiverPlayable.pck').is_file()
 shutil.copytree(out/'licenses',build/'licenses')
 (build/'README.txt').write_text('Lowpoly River Battle Lab. Run RiverPlayable.exe. Imported Quaternius slime/fox, painted bank foam and fish. Default interactive. WASD camera-relative move; hold SHIFT sprint or swim faster; J/LMB tap sword; LMB drag orbit camera; hold RMB and move mouse to aim center reticle, release to shoot; SPACE jump; F1 demo; R restart. CC0 source licenses included.\n')
+if os.environ.get("RIVER_V094_PREVIEW")=="1":
+    (build/'Try-Aim-V094.cmd').write_bytes(b'@echo off\r\nstart "" "%~dp0RiverPlayable.exe" -- --aim-v094\r\n')
+    with (build/'README.txt').open('a') as readme:
+        readme.write("V0.9.4 comparison only: use Try-Aim-V094.cmd for the opt-in aim preview. Open RiverPlayable.exe directly for the unchanged default.\n")
 shutil.copyfile(out/'asset-manifest.json',build/'asset-manifest.json')
 shutil.copyfile(out/'creature-assets.json',build/'creature-assets.json')
 shutil.copyfile(out/'archery-assets.json',build/'archery-assets.json')
@@ -34,6 +38,11 @@ with tempfile.TemporaryDirectory() as td:
     assert all(json.loads((out/'release-test.json').read_text())['checks'].values())
     run('release-abilities',[clean/exe.name,'--headless','--audio-driver','Dummy','--','--ability-test','--report',out/'release-abilities.json'],cwd=clean,seconds=50)
     assert all(json.loads((out/'release-abilities.json').read_text())['checks'].values())
+    if os.environ.get("RIVER_V094_PREVIEW")=="1":
+        run('release-aim-preview',[clean/exe.name,'--headless','--audio-driver','Dummy','--','--aim-v094','--ability-test','--report',out/'release-aim-preview.json'],cwd=clean,seconds=50)
+        preview=json.loads((out/'release-aim-preview.json').read_text())
+        assert all(preview['checks'].values()) and preview['abilities']['aim_v094_preview'] is True
+
 shutil.make_archive(str(out/'RiverPlayable-Windows'),'zip',build)
 (out/'release-manifest.json').write_text(json.dumps({p.relative_to(build).as_posix():{'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in build.rglob('*') if p.is_file()},indent=2))
 print('PLAYABLE_WINDOWS_RELEASE PASS actual standalone EXE headless replay',flush=True)

@@ -8,7 +8,7 @@ permissions:
 jobs:
   semantic-binding:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Audit pinned real humanoid assets
@@ -35,8 +35,79 @@ jobs:
           grep -q 'V094_INVALID_REBIND PASS' river_lab/reports/aim-layer-v094.log
           grep -q 'V094_LAYER PASS' river_lab/reports/aim-layer-v094.log
           ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/aim-layer-v094.log
+      - name: Compare default, clip-only red, and opt-in contact correction
+        run: |
+          set -euo pipefail
+          script=res://tests/aim_gait_v093_tests.gd
+          timeout 80 "$GODOT_BIN" --headless --path river_lab --script "$script" 2>&1 | tee river_lab/reports/aim-default.log
+          grep -q 'AIM_GAIT_V093 PASS' river_lab/reports/aim-default.log
+          set +e
+          timeout 80 "$GODOT_BIN" --headless --path river_lab --script "$script" -- --aim-v094 --aim-v094-no-contact 2>&1 | tee river_lab/reports/aim-clip-only.log
+          status=${PIPESTATUS[0]}
+          set -e
+          test "$status" -eq 1
+          grep -q 'AIM_GAIT_GATE four_directions false' river_lab/reports/aim-clip-only.log
+          grep -q 'AIM_GAIT_GATE imported_layer_used true' river_lab/reports/aim-clip-only.log
+          timeout 80 "$GODOT_BIN" --headless --path river_lab --script "$script" -- --aim-v094 2>&1 | tee river_lab/reports/aim-contact-candidate.log
+          grep -q 'AIM_GAIT_GATE imported_contact_used true' river_lab/reports/aim-contact-candidate.log
+          grep -q 'AIM_GAIT_V093 PASS' river_lab/reports/aim-contact-candidate.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/aim-{default,clip-only,contact-candidate}.log
+      - name: Direct controls in the opt-in preview
+        if: github.ref == 'refs/heads/river-lab/xuan-v094'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' python river_lab/tools/test_os_input.py --aim-v094 2>&1 | tee river_lab/reports/aim-v094-os-run.log
+          grep -q 'REAL_OS_INPUT PASS' river_lab/reports/aim-v094-os-run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: v094-semantic-binding
           path: river_lab/reports/
+  aim-windows:
+    if: github.ref == 'refs/heads/river-lab/xuan-v094'
+    needs: semantic-binding
+    env:
+      RIVER_V094_PREVIEW: '1'
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download matched Windows runtime and export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force river_lab/reports | Out-Null
+          $base='https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable'
+          $eng=Join-Path $env:RUNNER_TEMP 'engine.zip'
+          $tpl=Join-Path $env:RUNNER_TEMP 'templates.tpz'
+          curl.exe -fL --retry 2 --max-time 180 "$base/Godot_v4.5.2-stable_win64.exe.zip" -o $eng
+          if ($LASTEXITCODE -ne 0) {throw 'engine download'}
+          curl.exe -fL --retry 2 --max-time 240 "$base/Godot_v4.5.2-stable_export_templates.tpz" -o $tpl
+          if ($LASTEXITCODE -ne 0) {throw 'template download'}
+          Get-FileHash $eng,$tpl -Algorithm SHA256 | Format-List | Out-File river_lab/reports/download-hashes.log
+          $dir=Join-Path $env:RUNNER_TEMP 'godot'
+          Expand-Archive $eng $dir
+          $exe=Join-Path $dir 'Godot_v4.5.2-stable_win64_console.exe'
+          if (!(Test-Path $exe)) {throw 'console binary missing'}
+          "GODOT_BIN=$exe" >> $env:GITHUB_ENV
+          $extract=Join-Path $env:RUNNER_TEMP 'tpl'
+          python -m zipfile -e $tpl $extract
+          if ($LASTEXITCODE -ne 0) {throw 'template extraction'}
+          $target=Join-Path $env:APPDATA 'Godot/export_templates/4.5.2.stable'
+          New-Item -ItemType Directory -Force $target | Out-Null
+          Copy-Item "$extract/templates/*" $target -Recurse -Force
+          if (!(Test-Path "$target/windows_release_x86_64.exe")) {throw 'template missing'}
+      - name: Build and smoke-test exact independent release
+        run: python river_lab/tools/windows_playable_build.py
+      - name: Preserve Windows package and smoke logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: river-v094-windows-comparison
+          path: river_lab/reports/
+          if-no-files-found: warn
+          retention-days: 14

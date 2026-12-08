@@ -1,6 +1,9 @@
 """Drive a real Godot X11 window using xdotool. No Input.action_press or mock."""
 import os,pathlib,subprocess,sys,time,json
-root=pathlib.Path(__file__).resolve().parents[1];out=root/'reports';out.mkdir(exist_ok=True)
+root=pathlib.Path(__file__).resolve().parents[1];out=root/'reports'
+preview='--aim-v094' in sys.argv[1:]
+if preview:out=out/'aim-v094-os'
+out.mkdir(parents=True,exist_ok=True)
 log=out/'os-input.log';report=out/'os-input.json';caps=out/'os-captures';caps.mkdir(exist_ok=True)
 def x(*args):return subprocess.check_output(['xdotool',*map(str,args)],text=True,timeout=10).strip()
 def wait_marker(marker,seconds=35):
@@ -13,7 +16,7 @@ def wait_marker(marker,seconds=35):
 def press(key,seconds=.15):
     x('keydown',key);time.sleep(seconds);x('keyup',key)
 with log.open('w',encoding='utf8') as f:
-    proc=subprocess.Popen([os.environ['GODOT_BIN'],'--path',str(root),'--rendering-method','gl_compatibility','--audio-driver','Dummy','--','--input-smoke','--report',str(report),'--manual-captures',str(caps)],stdout=f,stderr=subprocess.STDOUT,env=dict(os.environ,LIBGL_ALWAYS_SOFTWARE='1'))
+    proc=subprocess.Popen([os.environ['GODOT_BIN'],'--path',str(root),'--rendering-method','gl_compatibility','--audio-driver','Dummy','--','--input-smoke','--report',str(report),'--manual-captures',str(caps)]+(['--aim-v094'] if preview else []),stdout=f,stderr=subprocess.STDOUT,env=dict(os.environ,LIBGL_ALWAYS_SOFTWARE='1'))
     try:
         for _ in range(200):
             if proc.poll() is not None:raise RuntimeError('engine ended early')
@@ -65,6 +68,7 @@ with log.open('w',encoding='utf8') as f:
         code=proc.wait(timeout=25)
         assert code==0,(code,log.read_text(errors='replace')[-5000:])
         d=json.loads(report.read_text());assert all(d['checks'].values()),d
+        assert d['abilities']['aim_v094_preview']==preview,d
         assert d['events']['mouse_attack']==1 and d['actual_swings']['mouse_attack']==1,d
         assert all((caps/(name+'.png')).is_file() for name in ['camera-orbit','bow-nocked-aim','bow-release']),list(caps.glob('*.png'))
         assert len(list(caps.glob('bow-orbit-*.png')))>=6,d
