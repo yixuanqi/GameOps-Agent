@@ -5,6 +5,7 @@ const STEP: float = 2.0
 const BRIDGE_Z: float = 16.0
 const SEED: int = 20261208
 var rng := RandomNumberGenerator.new()
+var ground_noise := FastNoiseLite.new()
 var catalog: Dictionary = {}
 var templates: Dictionary = {}
 var counts: Dictionary = {}
@@ -20,7 +21,9 @@ func h(x: float, z: float) -> float:
 	var d := x - river_x(z)
 	var hill := 44.0 * exp(-pow((x-78.0)/49.0,2.0)-pow((z+54.0)/62.0,2.0))
 	var west := 19.0 * exp(-pow((x+85.0)/32.0,2.0)-pow((z+40.0)/70.0,2.0))
-	var ripple := 0.70*sin(x*0.105+z*0.038)+0.35*cos(z*0.14-x*0.09)
+	var ripple := 0.55*sin(x*0.105+z*0.038)+0.35*cos(z*0.14-x*0.09)
+	var roughness := ground_noise.get_noise_2d(x,z)*3.2*clampf(path_distance(x,z)/8.0,0.0,1.0)
+	ripple += roughness
 	return 3.0 + (hill + west + ripple)*(1.0-exp(-pow(d/13.0,2.0))) - 4.6*exp(-pow(d/6.0,2.0))
 func path_distance(x: float,z: float) -> float:
 	var p := Vector2(x,z)
@@ -37,15 +40,15 @@ func vertex_color(x: float,z: float) -> Color:
 	var d := absf(x-river_x(z))
 	var elevation := h(x,z)
 	var slope := Vector2(h(x+1.0,z)-h(x-1.0,z),h(x,z+1.0)-h(x,z-1.0)).length()
-	var c := Color("#688451").lerp(Color("#9caa68"),clampf(0.5+0.35*sin(x*0.08+z*0.11),0,1))
-	if elevation>22.0: c=c.lerp(Color("#75806a"),clampf((elevation-22.0)/25.0,0,0.7))
-	if slope>2.0: c=c.lerp(Color("#8f8876"),clampf((slope-2.0)/2.5,0,0.85))
-	if d<10.0: c=c.lerp(Color("#b2a17e"),clampf((10.0-d)/4.0,0,1))
+	var c := Color("#3b593c").lerp(Color("#718255"),clampf(0.52+0.65*ground_noise.get_noise_2d(x*1.8,z*1.8),0,1))
+	if elevation>22.0: c=c.lerp(Color("#627067"),clampf((elevation-22.0)/25.0,0,0.7))
+	if slope>2.0: c=c.lerp(Color("#797970"),clampf((slope-2.0)/2.5,0,0.85))
+	if d<10.0: c=c.lerp(Color("#89785d"),clampf((10.0-d)/4.0,0,1))
 	var dist:=path_distance(x,z)
-	if dist<3.8 and d>7.0: c=c.lerp(Color("#b3a07a"),clampf((3.8-dist)/1.5,0,1))
+	if dist<3.8 and d>7.0: c=c.lerp(Color("#a18b66"),clampf((3.8-dist)/1.5,0,1))
 	return c
 func emit_vertex(st: SurfaceTool,x: float,z: float) -> void:
-	st.set_color(vertex_color(x,z))
+	st.set_color(vertex_color(x,z).srgb_to_linear())
 	st.set_normal(Vector3(h(x-0.5,z)-h(x+0.5,z),1.0,h(x,z-0.5)-h(x,z+0.5)).normalized())
 	st.set_uv(Vector2(x,z)*0.05)
 	st.add_vertex(Vector3(x,h(x,z),z))
@@ -85,7 +88,7 @@ func build_water() -> void:
 	water.name="River"
 	water.mesh=st.commit()
 	var shader:=Shader.new()
-	shader.code="shader_type spatial; render_mode cull_disabled; void fragment(){float wave=sin(UV.y*8.0-TIME*2.0+sin(UV.x*3.0))*0.5+0.5; float foam=pow(wave,9.0)*0.25; ALBEDO=mix(vec3(0.10,0.34,0.40),vec3(0.24,0.57,0.57),wave)+foam; ROUGHNESS=0.24; METALLIC=0.08;}"
+	shader.code="shader_type spatial; render_mode cull_disabled; void fragment(){float a=sin(UV.y*15.0-TIME*1.7+sin(UV.x*9.0+UV.y*2.0)); float b=sin(UV.y*28.0+UV.x*13.0-TIME*2.4); float v=0.5+0.24*a+0.15*b; ALBEDO=mix(vec3(0.055,0.17,0.19),vec3(0.12,0.31,0.31),v); ROUGHNESS=0.45; METALLIC=0.0;}"
 	var sm:=ShaderMaterial.new();sm.shader=shader
 	water.material_override=sm
 	add_child(water)
@@ -142,13 +145,13 @@ func place(role:String,x:float,z:float,height:float,angle:float) -> void:
 	counts[role]=int(counts.get(role,0))+1
 	model_count+=1
 func populate() -> void:
-	for i in range(470):
+	for i in range(980):
 		var x:=rng.randf_range(-116,116);var z:=rng.randf_range(-116,116)
 		var cluster:=sin(x*0.055+z*0.06)*cos(z*0.047-x*0.014)
 		if absf(x-river_x(z))<12 or path_distance(x,z)<4 or cluster<-0.12:continue
 		if Vector2(x,z).distance_to(Vector2(78,-54))<14:continue
-		place(["tree_a","tree_b","tree_c"][i%3],x,z,rng.randf_range(4.0,9.0),rng.randf_range(0,TAU))
-	for i in range(210):
+		place(["tree_a","tree_b","tree_c"][i%3],x,z,rng.randf_range(4.8,10.5),rng.randf_range(0,TAU))
+	for i in range(350):
 		var x:=rng.randf_range(-105,105);var z:=rng.randf_range(-105,105)
 		if absf(x-river_x(z))<7 or path_distance(x,z)<2.0:continue
 		place(["bush_a","bush_b"][i%2],x,z,rng.randf_range(0.45,1.35),rng.randf_range(0,TAU))
@@ -166,13 +169,13 @@ func populate() -> void:
 func lighting() -> void:
 	var world:=WorldEnvironment.new();var e:=Environment.new()
 	var sky:=Sky.new();var sky_mat:=ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color=Color("#629ac0");sky_mat.sky_horizon_color=Color("#dbe0cf")
-	sky_mat.ground_bottom_color=Color("#687467");sky_mat.ground_horizon_color=Color("#dbe0cf")
+	sky_mat.sky_top_color=Color("#689bbd");sky_mat.sky_horizon_color=Color("#c5d4d5")
+	sky_mat.ground_bottom_color=Color("#53675a");sky_mat.ground_horizon_color=Color("#c5d4d5")
 	sky.sky_material=sky_mat;e.sky=sky;e.background_mode=Environment.BG_SKY
-	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;e.ambient_light_color=Color("#c6d9df");e.ambient_light_energy=0.7
-	e.fog_enabled=true;e.fog_light_color=Color("#c6d4cb");e.fog_density=0.0038
+	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;e.ambient_light_color=Color("#c8d1df");e.ambient_light_energy=0.42;e.ambient_light_sky_contribution=0.0
+	e.fog_enabled=true;e.fog_light_color=Color("#b3c4c6");e.fog_density=0.0022;e.fog_sky_affect=0.15
 	world.environment=e;add_child(world)
-	var sun:=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-47,-35,0);sun.light_energy=1.15;sun.light_color=Color("#ffe2b3");sun.shadow_enabled=true;sun.directional_shadow_max_distance=90;add_child(sun)
+	var sun:=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-47,-35,0);sun.light_energy=0.70;sun.light_color=Color("#fff1da");sun.shadow_enabled=true;sun.directional_shadow_max_distance=90;add_child(sun)
 func make_player() -> void:
 	player=CharacterBody3D.new();player.name="Player";player.set_script(input_script)
 	var col:=CollisionShape3D.new();var shape:=CapsuleShape3D.new();shape.height=1.6;shape.radius=0.35;col.shape=shape;player.add_child(col)
@@ -187,6 +190,9 @@ func _process(_delta:float)->void:
 		camera.look_at(player.position+Vector3(0,0.6,-3))
 func _ready()->void:
 	rng.seed=SEED
+	ground_noise.seed=SEED
+	ground_noise.frequency=0.035
+	ground_noise.fractal_octaves=3
 	var f:=FileAccess.open("res://assets/vendor/catalog.json",FileAccess.READ)
 	if f==null:push_error("No asset catalog");get_tree().quit(2);return
 	catalog=JSON.parse_string(f.get_as_text())
@@ -222,9 +228,9 @@ func capture_valley(args:PackedStringArray)->void:
 	if DisplayServer.get_name()=="headless":get_tree().quit(2);return
 	var out:=args[args.find("--valley-capture")+1]
 	var views: Array[Array]=[
-		["01-camp",Vector3(-35,10,65),Vector3(-7,7,9)],
+		["01-camp",Vector3(-34,h(-34,64)+5.0,64),Vector3(-18,5,30)],
 		["02-river-bridge",Vector3(-24,12,32),Vector3(10,5,6)],
-		["03-forest",Vector3(36,h(36,-8)+7,5),Vector3(58,h(58,-27)+2,-27)],
+		["03-forest",Vector3(36,h(36,5)+5,5),Vector3(52,h(52,-24)+1.5,-24)],
 		["04-summit",Vector3(88,h(88,-63)+9,-68),Vector3(15,8,25)]
 	]
 	for view:Array in views:
