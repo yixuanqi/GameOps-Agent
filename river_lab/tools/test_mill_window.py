@@ -78,6 +78,8 @@ with log.open("w") as stream:
         assert not trace()[4]
         walk(0,-9,"wet")
         walk(1,9)
+        time.sleep(3.5)
+        assert "MILL_FLOUR_DELIVERED" in log.read_text()
         state_frame("mill-only.png")
         key("key","e")
         time.sleep(.5)
@@ -94,6 +96,13 @@ with log.open("w") as stream:
         time.sleep(1)
         assert trace()[3:5] == (False, True)
         time.sleep(1.2)
+        walk(1,5.3)
+        walk(0,8,"wet")
+        walk(1,12)
+        walk(0,-9,"dry")
+        walk(1,9)
+        assert trace()[3:5] == (False, True)
+        assert "MILL_FLOUR_DELIVERED" not in log.read_text().rsplit("MILL_WALK_READY",1)[-1]
         state_frame("mill-channel-only.png")
         walk(1,5.3)
         walk(0,8,"wet")

@@ -27,6 +27,11 @@ var sound_players: Array[Node] = []
 var wheel:Node3D
 var lit_windows:Array[MeshInstance3D]=[]
 var lever:Node3D
+var neighbor: Node3D
+var neighbor_clips: AnimationPlayer
+var flour_sack: Node3D
+var delivery_started := false
+var delivery_complete := false
 var mill_running:bool=false
 var action_hint:Label
 var local_time:float=0.0
@@ -48,6 +53,8 @@ func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->
 
 func land_color(x:float,z:float)->Color:
 	var col:=super.land_color(x,z)
+	if x > 4.8 and x < 8.3 and absf(z-WET_Z) < 1.65:
+		return Color("#b58255")
 	if z>WET_Z-.65 and z<BRIDGE_Z+1.7 and absf(x)>6.55:
 		var shoulder:=1.0-smoothstep(.55,1.42,absf(absf(x)-8.5))
 		var from_shore:=1.0-smoothstep(6.9,9.2,absf(x))
@@ -123,6 +130,7 @@ func _ready()->void:
 	make_bridge();make_mill()
 	make_landings()
 	make_pond()
+	make_neighbor()
 	setup_sound()
 	orbit_camera.yaw=-PI*.50
 	orbit_camera.pitch = .32
@@ -167,7 +175,7 @@ func _unhandled_input(event:InputEvent)->void:
 				channel_repaired = true
 				for segment in channel_bed:
 					segment.material_override = mat(Color("#489b9c"))
-				var edge := Vector3(-7.7, surface_y(-7.7, 9.85), 9.85)
+				var edge := Vector3(-6.95, surface_y(-6.95, 11.75), 11.75)
 				resident_clips.play("Walk", .15)
 				var approach := create_tween()
 				approach.tween_property(pond_resident, "position", edge, 1.25)
@@ -197,6 +205,8 @@ func _physics_process(delta:float)->void:
 	super._physics_process(delta)
 	if not scene_ok:return
 	update_mill(delta)
+	if mill_running and not delivery_started and hero.position.x < -8.0 and hero.position.z < 10.1:
+		deliver_flour()
 	if OS.get_environment("RIVER_WINDOW_EVIDENCE") == "1" and not input_ready_logged and Engine.get_physics_frames() - ready_frame >= 60 and Engine.get_frames_drawn() > 4:
 		input_ready_logged = true
 		mill_event("MILL_WINDOW_SETTLED")
@@ -262,7 +272,7 @@ func update_camera(delta: float) -> void:
 		orbit_camera.camera.fov = lerpf(60.0, 49.0, orbit_camera.aim_blend)
 
 func make_landings() -> void:
-	for bank_sign: float in [-1.0, 1.0]:
+	for bank_sign: float in [-1.0]:
 		for step in range(4):
 			var x := 5.9 * bank_sign + .64*bank_sign*step
 			for edge: float in [-1.0, 1.0]:
@@ -271,10 +281,27 @@ func make_landings() -> void:
 				path_stone.rotation.y = bank_sign * edge * .22
 				path_stone.rotation.z = atan((surface_y(x+.2,z)-surface_y(x-.2,z))/.4)
 
+	# Two curved shoulders flare toward open water. The middle stays clear.
+	for side: float in [-1.0, 1.0]:
+		for i in range(5):
+			var x := 5.55 + i*.52
+			var z := WET_Z + side*(1.28 + .075*pow(i-2,2))
+			var size := Vector3(.70,.42+.07*abs(i-2),.50)
+			var border := box(self,size,Vector3(x,surface_y(x,z)+size.y*.35,z),"#635f51")
+			border.rotation.y = side*(i-2)*.14
+	for i in range(5):
+		var x := 5.72 + .46*i
+		var slope := atan((surface_y(x+.23,WET_Z)-surface_y(x-.23,WET_Z))/.46)
+		var dims := Vector3(.47/cos(slope), .06, 2.22-.08*i)
+		var center := Vector3(x, surface_y(x,WET_Z)+.025,WET_Z)
+		var tread := box(self,dims,center,"#ae8865" if i%2 else "#c7a67e")
+		tread.rotation.z = slope
+		solid_box(dims,center).rotation.z = slope
+
 func make_pond() -> void:
-	var pond := Vector2(-7.70, 8.85)
+	var pond := Vector2(-7.45, 10.85)
 	var bank := surface_y(pond.x, pond.y)
-	pool = box(self, Vector3(2.00,.09,1.75), Vector3(pond.x,bank+.07,pond.y), "#98704c")
+	pool = box(self, Vector3(1.90,.09,2.05), Vector3(pond.x,bank+.07,pond.y), "#98704c")
 	for i in range(10):
 		var point := Vector2(-5.45,7.80).lerp(pond, float(i)/10)
 		var segment := box(self, Vector3(.43,.08,.35), Vector3(point.x,surface_y(point.x,point.y)+.07,point.y), "#9b7957")
@@ -282,7 +309,7 @@ func make_pond() -> void:
 	channel_plank = box(self, Vector3(.18,.55,.85), Vector3(-8.50,bank+.26,8.65), "#ac794d")
 	pond_resident = preload("res://assets/quaternius/pond_alpaca.glb").instantiate()
 	add_child(pond_resident)
-	pond_resident.position = Vector3(-7.35, surface_y(-7.35, 10.85), 10.85)
+	pond_resident.position = Vector3(-6.75, surface_y(-6.75, 12.25), 12.25)
 	pond_resident.scale = Vector3.ONE * .255
 	pond_resident.rotation.y = -2.80
 	resident_clips = pond_resident.find_children("*","AnimationPlayer",true,false)[0]
@@ -299,3 +326,72 @@ func mill_event(message: String) -> void:
 			file.seek_end()
 			file.store_line(message)
 			file.close()
+
+func make_neighbor() -> void:
+	var floor_y := surface_y(-7.6,6.55)
+	neighbor = preload("res://assets/mill_neighbor.glb").instantiate()
+	add_child(neighbor)
+	neighbor.position = Vector3(-7.6,floor_y,6.55)
+	neighbor.rotation.y = -PI*.5
+	neighbor.scale = Vector3.ONE*.87
+	neighbor_clips = neighbor.find_children("*","AnimationPlayer",true,false)[0]
+	for clip in ["Idle","Walking_A"]:
+		neighbor_clips.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	neighbor_clips.play("Idle")
+	# A low bakery handcart keeps the delivered sack visible on later visits.
+	var cart := Node3D.new()
+	add_child(cart)
+	cart.position = Vector3(-7.9,surface_y(-7.9,7.4),7.4)
+	box(cart,Vector3(.85,.13,1.06),Vector3(0,.36,0),"#9b6440")
+	for x: float in [-.39,.39]:
+		box(cart,Vector3(.10,.22,1.10),Vector3(x,.46,0),"#b88659")
+		box(cart,Vector3(.08,.08,.58),Vector3(x,.36,.79),"#80543c")
+		var wheel_mesh := CylinderMesh.new()
+		wheel_mesh.top_radius=.24
+		wheel_mesh.bottom_radius=.24
+		wheel_mesh.height=.10
+		wheel_mesh.radial_segments=10
+		var cart_wheel := MeshInstance3D.new()
+		cart_wheel.mesh=wheel_mesh
+		cart_wheel.material_override=mat(Color("#604b39"))
+		cart.add_child(cart_wheel)
+		cart_wheel.position=Vector3(x,.24,0)
+		cart_wheel.rotation.z=PI*.5
+	flour_sack = Node3D.new()
+	add_child(flour_sack)
+	flour_sack.position=Vector3(-8.05,floor_y+.08,6.53)
+	flour_sack.scale=Vector3(1,.13,1)
+	var radii := [.22,.38,.34,.11,.18]
+	var heights := [0.,.17,.54,.66,.76]
+	for i in range(4):
+		var cloth := CylinderMesh.new()
+		cloth.bottom_radius=radii[i]
+		cloth.top_radius=radii[i+1]
+		cloth.height=heights[i+1]-heights[i]
+		cloth.radial_segments=9
+		var panel := MeshInstance3D.new()
+		panel.mesh=cloth
+		panel.material_override=mat(Color("#966943" if i==2 else "#e2c598"))
+		flour_sack.add_child(panel)
+		panel.position.y=(heights[i+1]+heights[i])*.5
+	# Three pale grains make the full flour sack distinct from the cart boards.
+	for i in range(3):
+		var grain := box(flour_sack,Vector3(.04,.15,.07),Vector3(-.35,.28+i*.065,(i%2-.5)*.095),"#fff2cf")
+		grain.rotation.x=.55 if i%2 else -.55
+
+func deliver_flour() -> void:
+	delivery_started=true
+	var sequence := create_tween()
+	sequence.tween_interval(.25)
+	sequence.tween_property(flour_sack,"scale",Vector3.ONE,.45)
+	sequence.tween_callback(func(): neighbor_clips.play("PickUp",.12))
+	sequence.tween_interval(.38)
+	sequence.tween_property(flour_sack,"position",neighbor.position+Vector3(-.30,.70,0),.42)
+	sequence.tween_callback(func(): neighbor_clips.play("Walking_A",.12))
+	sequence.tween_property(neighbor,"position",Vector3(-7.65,surface_y(-7.65,7.05),7.05),.65)
+	sequence.parallel().tween_property(flour_sack,"position",Vector3(-7.95,neighbor.position.y+.70,7.05),.65)
+	sequence.tween_property(flour_sack,"position",Vector3(-7.90,surface_y(-7.9,7.4)+.44,7.40),.35)
+	sequence.tween_callback(func():
+		neighbor_clips.play("Idle",.15)
+		delivery_complete=true
+		mill_event("MILL_FLOUR_DELIVERED"))

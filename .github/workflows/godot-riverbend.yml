@@ -26,6 +26,7 @@ jobs:
         run: |
           python river_lab/tools/acquire_assets.py
           python river_lab/tools/acquire_pond_resident.py
+          python river_lab/tools/acquire_mill_neighbor.py
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/river_mill_walk.tscn@' river_lab/project.godot
           sed -i '/^\[rendering\]/a gl_compatibility/driver.windows="opengl3_angle"' river_lab/project.godot
           printf '\n[debug]\nfile_logging/enable_file_logging.pc=true\n' >> river_lab/project.godot
@@ -41,7 +42,7 @@ jobs:
           path: /tmp/Riverbend/
       - name: Capture previous geometry from matched spawn camera
         run: |
-          git fetch --depth=1 origin 5ac4572e23d5e1e1538bc7d21d5996ae37021f9f
+          git fetch --depth=1 origin ddd3d4095b934eab721b69cb44a0bd4ef14bd637
           cp -a river_lab "$RUNNER_TEMP/mill-before"
           git show FETCH_HEAD:river_lab/scripts/river_mill_walk.gd > "$RUNNER_TEMP/mill-before/scripts/river_mill_walk.gd"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 800x450x24' bash -ec '
