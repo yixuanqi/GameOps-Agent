@@ -3,7 +3,7 @@ extends "res://scripts/river_playable.gd"
 const MillHero=preload("res://scripts/mill_walk_hero.gd")
 const BRIDGE_Z:float=12.0
 const WET_Z:float=5.3
-const MILL:=Vector2(8.35,3.3)
+const MILL:=Vector2(8.35,2.35)
 const HANDLE:=Vector2(8.0,5.25)
 const DECK:=0.80
 const CHANNEL := Vector2(-9.0, 9.0)
@@ -101,7 +101,7 @@ func make_mill()->void:
 		box(building,Vector3(.69,.60,.13),Vector3(x,1.52,1.58),"#8f5e44")
 		lit_windows.append(box(building,Vector3(.49,.42,.14),Vector3(x,1.52,1.64),"#726b59"))
 	wheel=Node3D.new();wheel.name="Waterwheel"
-	add_child(wheel);wheel.position=Vector3(6.25,1.23,3.35)
+	add_child(wheel);wheel.position=Vector3(6.25,1.23,2.40)
 	for i:int in range(10):
 		var spoke:=Node3D.new();wheel.add_child(spoke);spoke.rotation.x=TAU*i/10.0
 		box(spoke,Vector3(.19,1.14,.13),Vector3(0,.60,0),"#83563a")

@@ -63,7 +63,7 @@ with log.open("w") as stream:
         assert trace()[3]
         walk(1,12)
         walk(0,-9,"dry")
-        walk(1,5.3)
+        walk(1,4.9)
         walk(0,8,"wet")
         assert trace()[3]
         assert not trace()[4]
