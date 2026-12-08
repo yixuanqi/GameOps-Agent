@@ -63,7 +63,7 @@ func mat(color:Color)->StandardMaterial3D:
 func triangle(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,color:Color)->void:
 	st.set_smooth_group(-1)
 	for p:Vector3 in [a,b,c]:
-		st.set_color(color)
+		st.set_color(color.srgb_to_linear())
 		st.add_vertex(p)
 func land_color(x:float,z:float)->Color:
 	var d:=absf(x-river_x(z))
@@ -194,6 +194,8 @@ func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->
 	# conservative trunk+canopy separation, extra space in playable corridor
 	var radius:=maxf(0.3,maxf(b.size.x,b.size.z)*0.5*(0.66 if is_tree else 0.85))
 	var d:=absf(x-river_x(z))
+	if is_tree and x>-16.5-radius and x<2.0+radius and z>-2.5-radius and z<11.0+radius:
+		n.free();rejected+=1;return
 	if d<3.7+radius or (x>-11.6-radius and x<6.5+radius and z>-9.0-radius and z<5.1+radius):
 		n.free();rejected+=1;return
 	var y:=surface_y(x,z);var spread:float=0.0
@@ -259,13 +261,13 @@ func make_details()->void:
 func light_scene()->void:
 	var world:=WorldEnvironment.new();var e:=Environment.new()
 	var sky:=Sky.new();var sm:=ProceduralSkyMaterial.new()
-	sm.sky_top_color=Color("#81b8d1");sm.sky_horizon_color=Color("#d8e8df")
-	sm.ground_bottom_color=Color("#7c9b82");sm.ground_horizon_color=Color("#d8e8df")
+	sm.sky_top_color=Color("#81b8d1");sm.sky_horizon_color=Color("#b9d6d4")
+	sm.ground_bottom_color=Color("#7c9b82");sm.ground_horizon_color=Color("#b9d6d4")
 	sky.sky_material=sm;e.sky=sky;e.background_mode=Environment.BG_SKY
-	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;e.ambient_light_color=Color("#dbe7eb");e.ambient_light_energy=0.53;e.ambient_light_sky_contribution=0.0
-	e.fog_enabled=true;e.fog_light_color=Color("#c3d8d5");e.fog_density=0.0055;e.fog_sky_affect=0.10
+	e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR;e.ambient_light_color=Color("#dbe7eb");e.ambient_light_energy=0.47;e.ambient_light_sky_contribution=0.0
+	e.fog_enabled=true;e.fog_light_color=Color("#c3d8d5");e.fog_density=0.0040;e.fog_sky_affect=0.10
 	world.environment=e;add_child(world)
-	var sun:=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-49,-42,0);sun.light_color=Color("#fff0d2");sun.light_energy=0.92
+	var sun:=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-49,-42,0);sun.light_color=Color("#fff0d2");sun.light_energy=0.82
 	sun.shadow_enabled=true;sun.directional_shadow_max_distance=65;add_child(sun)
 func make_wake()->MeshInstance3D:
 	var n:=MeshInstance3D.new();var m:=TorusMesh.new();m.inner_radius=0.39;m.outer_radius=0.43;m.rings=28;m.ring_segments=6;n.mesh=m
@@ -345,7 +347,7 @@ func update_camera(delta:float)->void:
 	var wet:bool=player.state=="swim"
 	var focus:=p+Vector3(0.55,0.35,0.0)
 	var offset:=Vector3(-4.8,3.25,6.9)
-	if phase=="intro":offset=Vector3(-5.8,3.85,7.9)
+	if phase=="intro":offset=Vector3(-4.5,3.5,6.7)
 	if player.state.begins_with("attack"):offset=Vector3(-3.9,2.65,5.6)
 	if wet:offset=Vector3(-4.3,3.25,5.9);focus=p+Vector3(0,0.25,-0.25)
 	var wanted:=p+offset
@@ -397,13 +399,15 @@ func _physics_process(delta:float)->void:
 				if phase_time>3.1:change_phase("exit")
 			"exit":
 				axis=Vector2.RIGHT
-				if player.exited_water:
+				if player.exited_water and player.is_on_floor() and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>5.05:
 					change_phase("done");axis=Vector2.ZERO
 			"done":
 				if phase_time>0.45:request_capture("08-bank-exit")
 				if phase_time>0.95:
 					if automated:finish_demo()
-					else:get_tree().reload_current_scene()
+					else:
+						get_tree().reload_current_scene()
+						return
 	else:
 		axis=Input.get_vector("move_left","move_right","move_forward","move_back")
 		attack=Input.is_action_just_pressed("attack");jump=Input.is_action_just_pressed("jump")
@@ -428,7 +432,7 @@ func finish_demo()->void:
 		"real_water_contact":player.water_contact,
 		"swim_distance":player.swim_distance>3.0,
 		"swim_bone_motion":player.swim_bone_motion>0.02,
-		"exit":player.exited_water and player.state=="land",
+		"exit":player.exited_water and player.state=="land" and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>5.0,
 		"placement":prop_count>=35 and contact_max<0.12 and overlaps==0,
 		"style":catalog.size()==7,
 		"capture":capture_path=="" or capture_count==8
