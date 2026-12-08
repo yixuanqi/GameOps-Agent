@@ -41,6 +41,44 @@ var ability_admission:Dictionary={}
 var aim_alignment_samples:int=0
 var aim_alignment_fallbacks:int=0
 var aim_alignment_peak:float=0.0
+var view_aim_active:bool=false
+var view_aim_forward:=Vector3.FORWARD
+var view_stance_offset:float=0.0
+var view_facing_samples:int=0
+var view_facing_bad:int=0
+var view_facing_min_dot:float=1.0
+var view_arrow_min_dot:float=1.0
+var view_arrow_backwards:int=0
+var view_target_min_m:float=999.0
+var view_alignment_bad:int=0
+var view_aim_yaw_bins:Dictionary={}
+func set_view_aim(target:Vector3,forward:Vector3)->void:
+	aim_target=target
+	view_aim_forward=Vector3(forward.x,0,forward.z).normalized()
+	view_aim_active=true
+func view_stance_yaw()->float:
+	return atan2(view_aim_forward.x,view_aim_forward.z)+view_stance_offset
+func measure_view_aim()->void:
+	if not view_aim_active:return
+	var f:=forward_vector()
+	f.y=0
+	var dot_value:=f.normalized().dot(view_aim_forward)
+	view_facing_samples+=1
+	view_facing_min_dot=minf(view_facing_min_dot,dot_value)
+	if dot_value<.45:view_facing_bad+=1
+	var bin:=int(fposmod(atan2(view_aim_forward.x,view_aim_forward.z),TAU)/TAU*8.0)
+	view_aim_yaw_bins[bin]=true
+	var target_dot:float=(aim_target-global_position).dot(view_aim_forward)
+	view_target_min_m=minf(view_target_min_m,target_dot)
+	var rest:=audit.pos("hand.l")+Vector3.UP*.052
+	var draw:=audit.pos("hand.r")
+	var arrow:=rest-draw
+	var center:=draw+arrow.normalized()*maxf(.83,arrow.length()+.13)*.5
+	var flat:=Vector3(arrow.x,0,arrow.z).normalized()
+	var arrow_dot:=flat.dot(view_aim_forward)
+	view_arrow_min_dot=minf(view_arrow_min_dot,arrow_dot)
+	if arrow_dot<0.0:view_arrow_backwards+=1
+	if rad_to_deg(arrow.normalized().angle_to(launch_direction(center)))>15.0:view_alignment_bad+=1
 func tune_combat()->bool:
 	if not super.tune_combat():return false
 	for clip:String in [TREAD,AIM,RELEASE]:
@@ -99,6 +137,11 @@ func set_aim_target(target:Vector3)->void:
 	aim_target=target
 func begin_bow(target:Vector3)->bool:
 	if not can_aim():return false
+	view_aim_active=false
+	# Choose the side-on stance once from the actual left/right grip positions.
+	var left_x:float=visual.to_local(audit.pos("hand.l")).x
+	var right_x:float=visual.to_local(audit.pos("hand.r")).x
+	view_stance_offset=deg_to_rad(-50.0 if left_x>right_x else 50.0)
 	aim_target=target;aim_charge=0;aim_starts+=1;bow_drawn=true
 	input_buffer=0;velocity=Vector3.ZERO
 	transition("bow_aim");audit.set_equipped(false)
@@ -111,6 +154,7 @@ func release_bow()->bool:
 	return true
 func cancel_bow()->void:
 	if bow_drawn or state in ["bow_aim","bow_release"]:aim_cancels+=1
+	view_aim_active=false
 	bow_drawn=false;bow_release_pending=false;shot_pending.clear()
 	if state in ["bow_aim","bow_release"]:
 		transition("land");audit.set_equipped(true);play_clip("Idle",.10)
@@ -172,7 +216,7 @@ func align_bow_pose(delta:float)->void:
 	var desired:=launch_direction(rest)
 	var horizontal:=Vector2(d.x,d.z)
 	var aim_horizontal:=Vector2(desired.x,desired.z)
-	if horizontal.length()>.03 and aim_horizontal.length()>.03:
+	if not view_aim_active and horizontal.length()>.03 and aim_horizontal.length()>.03:
 		var correction:=angle_difference(atan2(horizontal.x,horizontal.y),atan2(aim_horizontal.x,aim_horizontal.y))
 		visual.rotation.y+=clampf(correction,-delta*28.0,delta*28.0)
 		skeleton.force_update_all_bone_transforms()
@@ -193,6 +237,10 @@ func align_bow_pose(delta:float)->void:
 	var centers:Array[Vector3]=[middle,middle+Vector3.DOWN*.12,middle+Vector3.DOWN*.22,middle+Vector3.DOWN*.12+flat*.16,middle+Vector3.DOWN*.28+flat*.10,middle+flat*.20]
 	if desired.y<-.25:
 		centers=[middle+Vector3.DOWN*.14,middle+Vector3.DOWN*.24,middle+Vector3.DOWN*.18+flat*.12,middle,middle+Vector3.DOWN*.31,middle+flat*.18]
+	if view_aim_active:
+		# Search around the real upper-body reach, never rotate the actor to satisfy IK.
+		var chest:=audit.pos("chest")
+		centers.append_array([chest+flat*.12+Vector3.DOWN*.15,chest+flat*.23+Vector3.DOWN*.10,chest+flat*.08+Vector3.DOWN*.26,chest+flat*.22+Vector3.DOWN*.25])
 	var solved:bool=false
 	for center_candidate:Vector3 in centers:
 		for pole:int in [0,1,2]:
@@ -234,6 +282,9 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 	if direction.length()>.08:
 		land_direction=direction.normalized()
 		# The two-hand constraint below owns the visual archery stance yaw.
+	if view_aim_active:
+		land_direction=Vector2(view_aim_forward.x,view_aim_forward.z)
+		visual.rotation.y=view_stance_yaw()
 	visual.rotation.x=0
 	var move:=axis.limit_length(1.0)*1.10 if state=="bow_aim" else Vector2.ZERO
 	var next:=position+Vector3(move.x,0,move.y)*delta
@@ -244,7 +295,9 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 		cancel_bow();return
 	if state=="bow_aim":aim_charge=minf(1.0,aim_charge+delta/.65)
 	anim.advance(delta);skeleton.force_update_all_bone_transforms()
-	if state=="bow_aim" or bow_release_pending:align_bow_pose(delta)
+	if state=="bow_aim" or bow_release_pending:
+		align_bow_pose(delta)
+		measure_view_aim()
 	var audit_pose:=swim_audit.measure()
 	bow_pose_samples+=1
 	if int(audit_pose.get("inside_vertices",1))>0:bow_pose_bad+=1
@@ -252,6 +305,7 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 		bow_release_pending=false;shots_requested+=1
 		shot_pending={"target":aim_target,"charge":aim_charge,"number":shots_requested}
 	if state=="bow_release" and state_time>=.40:
+		view_aim_active=false
 		transition("land");audit.set_equipped(true);play_clip("Idle",.10)
 	record_frame()
 func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
@@ -278,4 +332,4 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 func pop_shot()->Dictionary:
 	var s:=shot_pending.duplicate(true);shot_pending.clear();return s
 func abilities_report()->Dictionary:
-	return {"aim_alignment_samples":aim_alignment_samples,"aim_alignment_fallbacks":aim_alignment_fallbacks,"aim_alignment_peak_deg":aim_alignment_peak,"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}
+	return {"view_facing_samples":view_facing_samples,"view_facing_bad":view_facing_bad,"view_facing_min_dot":view_facing_min_dot,"view_arrow_min_dot":view_arrow_min_dot,"view_arrow_backwards":view_arrow_backwards,"view_target_min_m":view_target_min_m,"view_alignment_bad":view_alignment_bad,"view_aim_yaw_bins":view_aim_yaw_bins.size(),"aim_alignment_samples":aim_alignment_samples,"aim_alignment_fallbacks":aim_alignment_fallbacks,"aim_alignment_peak_deg":aim_alignment_peak,"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}

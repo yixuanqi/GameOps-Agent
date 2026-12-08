@@ -98,12 +98,13 @@ func update_foliage(delta:float,eye:Vector3,focus:Vector3)->void:
 		if not is_equal_approx(old,value):
 			r["coverage"]=value
 			(r["material"] as ShaderMaterial).set_shader_parameter("coverage",value)
-func update(delta:float,aim:bool)->void:
+func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 	if not is_instance_valid(camera) or not is_instance_valid(actor):return
 	if not view_initialized:
 		view_yaw=yaw;view_pitch=pitch;view_initialized=true
-	view_yaw=wrapf(view_yaw+clampf(angle_difference(view_yaw,yaw),-delta*7.0,delta*7.0),-PI,PI)
-	view_pitch=move_toward(view_pitch,pitch,delta*5.0)
+	if not freeze_angles:
+		view_yaw=wrapf(view_yaw+clampf(angle_difference(view_yaw,yaw),-delta*7.0,delta*7.0),-PI,PI)
+		view_pitch=move_toward(view_pitch,pitch,delta*5.0)
 	aim_blend=move_toward(aim_blend,1.0 if aim else 0.0,delta*6.5)
 	var radial:=Vector3(sin(view_yaw),0,cos(view_yaw))
 	var side:=Vector3(radial.z,0,-radial.x)
