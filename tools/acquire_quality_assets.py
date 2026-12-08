@@ -5,6 +5,7 @@ out=root/'assets/vendor'; reports=root/'reports/quality'; reports.mkdir(parents=
 license_dir=reports/'licenses';license_dir.mkdir(exist_ok=True)
 catalog=json.loads((out/'catalog.json').read_text())
 rows=[]; deps={}
+locked=json.loads((root/'tools/quality_assets.lock.json').read_text())
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def download(url,p,expected=None):
     assert url.startswith('https://'),url
@@ -80,8 +81,12 @@ texture('mossy_rock','rock_normal','nor_gl','Poly Haven contributor')
 with tempfile.TemporaryDirectory() as tmp:
     kay=pathlib.Path(tmp)/'adventures'
     url='https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0.git'
-    subprocess.run(['git','clone','--depth','1',url,str(kay)],check=True,timeout=120)
+    subprocess.run(['git','init',str(kay)],check=True)
+    subprocess.run(['git','-C',str(kay),'remote','add','origin',url],check=True)
+    subprocess.run(['git','-C',str(kay),'fetch','--depth','1','origin',locked['kaykit_revision']],check=True,timeout=120)
+    subprocess.run(['git','-C',str(kay),'checkout','--detach','FETCH_HEAD'],check=True)
     revision=subprocess.check_output(['git','-C',str(kay),'rev-parse','HEAD'],text=True).strip()
+    assert revision==locked['kaykit_revision']
     lic=kay/'LICENSE.txt'; assert 'CC0' in lic.read_text(encoding='utf8')
     shutil.copyfile(lic,license_dir/'kaykit-character.txt')
     candidates=[]
@@ -104,6 +109,9 @@ with tempfile.TemporaryDirectory() as tmp:
     register('hero',dest,'Kay Lousberg',url,revision,d)
     (reports/'character-clips.json').write_text(json.dumps([a.get('name','') for a in d['animations']],indent=2))
     print('CHARACTER',p.name,'skins',len(d['skins']),'animations',len(d['animations']),flush=True)
+for rel,expected in locked['files'].items():
+    assert deps.get(rel)==expected, 'Source digest changed: '+rel
+assert set(locked['files'])==set(k for k in deps if k.startswith('assets/vendor/')), 'Unreviewed dependency set'
 with (reports/'enhanced-manifest.csv').open('w',newline='',encoding='utf8') as f:
     w=csv.writer(f);w.writerow('role author source license revision_or_metadata_sha256 sha256 triangles materials skins animations path'.split());w.writerows(rows)
 (out/'quality_catalog.json').write_text(json.dumps(catalog,indent=2))
