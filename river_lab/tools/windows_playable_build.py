@@ -24,7 +24,7 @@ exe=build/'RiverPlayable.exe'
 run('export',[engine,'--headless','--path',root,'--export-release','Windows Desktop',exe],seconds=240)
 assert exe.is_file() and (build/'RiverPlayable.pck').is_file()
 shutil.copytree(out/'licenses',build/'licenses')
-(build/'README.txt').write_text('Lowpoly River Battle Lab. Run RiverPlayable.exe. Imported Quaternius slime/fox, painted bank foam and fish. Default interactive. WASD move; hold SHIFT sprint; J/LMB sword; hold RMB aim and release to shoot; SPACE jump; F1 demo; R restart. CC0 source licenses included.\n')
+(build/'README.txt').write_text('Lowpoly River Battle Lab. Run RiverPlayable.exe. Imported Quaternius slime/fox, painted bank foam and fish. Default interactive. WASD camera-relative move; hold SHIFT sprint or swim faster; J/LMB tap sword; LMB drag orbit camera; hold RMB and move mouse to aim center reticle, release to shoot; SPACE jump; F1 demo; R restart. CC0 source licenses included.\n')
 shutil.copyfile(out/'asset-manifest.json',build/'asset-manifest.json')
 shutil.copyfile(out/'creature-assets.json',build/'creature-assets.json')
 shutil.copyfile(out/'archery-assets.json',build/'archery-assets.json')

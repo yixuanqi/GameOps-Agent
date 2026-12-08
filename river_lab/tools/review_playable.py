@@ -34,12 +34,18 @@ def main(root):
         gate(stem+'/fish_response',life['flee_events']>0 and life['regroup_events']>0 and life['max_avoidance_m']>.12 and life['reed_clusters']>=6)
         gate(stem+'/bank_whitewater',r['shore_whitewater']['pass'] and r['shore_whitewater']['banks']==2 and r['shore_whitewater']['segments']==188 and r['shore_whitewater']['dry_samples']==0)
         gate(stem+'/upright_water_idle',r['abilities']['tread_stable_samples']>=12 and r['abilities']['tread_max_pitch_rad']<.28 and r['abilities']['tread_head_clearance_m']>.10 and r['abilities']['tread_bad_frames']==0 and r['abilities']['tread_resume_count']>=1)
+        gate(stem+'/sprint_swim',r['checks']['water_sprint'] and r['abilities']['swim_sprint_speed_mps']>r['abilities']['swim_normal_speed_mps']*1.35)
+        gate(stem+'/cute_original_rigs',r['checks']['cute_source_derivative'] and enemies[1]['cute_rig_bones']==2)
         gate(stem+'/physics_samples',r['timing']['physics_cpu']['samples']>300 and r['timing']['physics_cpu']['p95_ms']>0)
         details[stem]={'hp':hp,'enemy_hits':enemy_hits,'event_count':len(events),'max_blade_gap_m':max(e['blade_gap_m'] for e in events),'life':life,'duration_s':r['time_s']}
     control=load(root/'os-input.json')
     gate('input/real_os_events',all(control['checks'].values()) and control['mode']=='manual' and control['checks']['os_sprint'] and control['checks']['os_right_mouse_bow'])
     ability=load(root/'abilities.json')
     gate('ability/actual_projectile_damage',all(ability['checks'].values()) and ability['archery']['fired']==2 and ability['archery']['hits']==1 and ability['archery']['blocked_shots']>=1)
+    gate('ability/nock_rest',ability['archery']['nock_samples']>10 and ability['archery']['max_nock_error_m']<.01 and ability['archery']['max_rest_error_m']<.02)
+    gate('input/drag_reticle',control['checks']['camera_drag_not_attack'] and control['checks']['camera_center_reticle'] and control['events']['mouse_attack']==1)
+    gate('camera/real_shape_and_fade', 'CAMERA_V09 PASS' in (root/'camera-v09.log').read_text())
+    gate('render/manual_captures', all((root/'os-captures'/(n+'.png')).is_file() for n in ['camera-orbit','bow-nocked-aim','bow-release']))
     details['ability']=ability['archery']
     movie=load(root/'battle-movie-info.json')
     stream=next(x for x in movie['streams'] if x['codec_type']=='video')

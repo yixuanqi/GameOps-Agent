@@ -1,9 +1,12 @@
-name: River Playable V0.8
+name: River Playable V0.9
 on:
   push:
     branches: ['spike/godot-3d-feasibility']
     paths:
       - 'river_lab/scripts/river_playable.gd'
+      - 'river_lab/scripts/third_person_camera_rig.gd'
+      - 'river_lab/shaders/camera_foliage_fade.gdshader'
+      - 'river_lab/tests/camera_v09_tests.gd'
       - 'river_lab/scripts/imported_enemy.gd'
       - 'river_lab/scripts/playable_hero_v08.gd'
       - 'river_lab/scripts/river_archery.gd'
@@ -42,6 +45,12 @@ jobs:
           grep -q '^4.5.2.stable' river_lab/reports/version.log
           "$godot" --headless --path river_lab --check-only --script res://scripts/river_playable.gd 2>&1 | tee river_lab/reports/battle-parse.log
           ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/battle-parse.log
+      - name: Real sphere camera and independent foliage tests
+        run: |
+          set -euo pipefail
+          timeout 30 "$GODOT_BIN" --headless --path river_lab --script res://tests/camera_v09_tests.gd 2>&1 | tee river_lab/reports/camera-v09.log
+          grep -q 'CAMERA_V09 PASS' river_lab/reports/camera-v09.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/camera-v09.log
       - name: Real engine melee contract tests
         run: |
           set -euo pipefail

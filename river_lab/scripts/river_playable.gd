@@ -622,6 +622,8 @@ func write_battle_report(completed:bool)->void:
 		"aquatic_life":bool(life_result["pass"]),
 		"shore_whitewater":bool(whitewater.report()["pass"]),
 		"water_idle":hero.tread_stable_samples>=12 and hero.tread_max_pitch<.28 and hero.tread_head_clearance>.10 and hero.tread_bad_frames==0 and hero.tread_resume_count>=1 and no_aim_in_water,
+		"water_sprint":hero.swim_sprint_ticks>=15 and hero.swim_normal_ticks>=30 and hero.swim_sprint_seen>=1 and hero.swim_sprint_released>=1 and float(abilities["swim_sprint_speed_mps"])>float(abilities["swim_normal_speed_mps"])*1.35,
+		"cute_source_derivative":guards[1].cute_bones.size()==2 and guards[0].cute_palette_surfaces>0 and guards[1].cute_palette_surfaces>0,
 		"captures":capture_path=="" or capture_count==17
 	}
 	var ok:bool=true
