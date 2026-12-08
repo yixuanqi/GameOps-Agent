@@ -52,3 +52,22 @@ jobs:
         with:
           name: Riverbend-window-and-audio
           path: river_lab/reports/mill*
+  windows-smoke:
+    needs: mill
+    runs-on: windows-2022
+    timeout-minutes: 6
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Riverbend-Windows
+          path: Riverbend
+      - name: Launch standalone Windows package
+        shell: pwsh
+        run: |
+          $build = (Resolve-Path Riverbend).Path
+          $log = Join-Path $env:RUNNER_TEMP 'mill-windows.log'
+          $exe = Join-Path $build 'Riverbend.exe'
+          $run = Start-Process -PassThru -WorkingDirectory $build -FilePath $exe -ArgumentList @('--headless','--quit-after','120','--log-file',$log)
+          if (-not $run.WaitForExit(90000)) { $run.Kill(); throw 'Windows startup timed out' }
+          Get-Content $log
+          if ($run.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'MILL_WALK_READY manual=true') -or (Select-String -Path $log -Pattern 'ERROR:|SCRIPT ERROR|Failed loading resource')) { throw 'Packaged scene failed startup' }

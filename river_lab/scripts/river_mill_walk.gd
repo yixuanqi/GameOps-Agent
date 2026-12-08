@@ -11,6 +11,7 @@ var channel_repaired := false
 var pool: MeshInstance3D
 var channel_plank: MeshInstance3D
 var music_enabled := true
+var audio_enabled := DisplayServer.get_name() != "headless"
 var startup_time := 0.0
 var flow_sound: AudioStreamPlayer3D
 var mill_sound: AudioStreamPlayer3D
@@ -132,7 +133,8 @@ func open_mill_gate()->bool:
 		return false
 	mill_running=true
 	startup_time = 0.0
-	flow_sound.play()
+	if audio_enabled:
+		flow_sound.play()
 	sound_players[0].stop()
 	for pane:MeshInstance3D in lit_windows:pane.material_override=mat(Color("#f5bb62"))
 	lever.rotation.x=.28
@@ -167,9 +169,9 @@ func update_mill(delta:float)->void:
 		var speed := smoothstep(.35, 1.7, startup_time)
 		wheel.rotate_x(delta * .84 * speed)
 		mill_sound.pitch_scale = maxf(.25, speed)
-		if previous < .85 and startup_time >= .85:
+		if audio_enabled and previous < .85 and startup_time >= .85:
 			mill_sound.play()
-		if previous < 3.0 and startup_time >= 3.0:
+		if audio_enabled and previous < 3.0 and startup_time >= 3.0:
 			sound_players[0].play()
 
 func _physics_process(delta:float)->void:
@@ -201,7 +203,7 @@ func setup_sound() -> void:
 		sound_players.append(voice)
 		if stem == "wheel":
 			mill_sound = voice
-		else:
+		elif audio_enabled:
 			voice.play()
 	flow_sound = AudioStreamPlayer3D.new()
 	flow_sound.stream = sound_players[1].stream
