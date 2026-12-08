@@ -1,0 +1,61 @@
+name: Godot CLI real engine spike
+on:
+  push:
+    branches: ['spike/godot-3d-feasibility']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux-real-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install X11 software rendering
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1 mesa-utils
+      - name: Download official engine and record environment
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p reports/runtime
+          curl --fail --location --retry 2 --max-time 180 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          sha256sum "$RUNNER_TEMP/godot.zip" | tee reports/runtime/engine-sha256.txt
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          godot="$RUNNER_TEMP/godot/Godot_v4.5.2-stable_linux.x86_64"
+          chmod +x "$godot"
+          echo "GODOT_BIN=$godot" >> "$GITHUB_ENV"
+          "$godot" --version | tee reports/runtime/version.log
+          grep -q '^4.5.2.stable' reports/runtime/version.log
+          "$godot" --help > reports/runtime/help.log
+          uname -a > reports/runtime/host.log
+          git rev-parse HEAD >> reports/runtime/host.log
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a glxinfo -B >> reports/runtime/host.log
+      - name: Generate real GLB and import
+        run: |
+          set -euo pipefail
+          python tools/make_fixture.py | tee reports/runtime/fixture.log
+          timeout 120 "$GODOT_BIN" --headless --path "$PWD" --editor --import 2>&1 | tee reports/runtime/import.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' reports/runtime/import.log
+      - name: Deliberate Red and Green regression
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 60 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/run_tests.gd -- --force-red > reports/runtime/red.log 2>&1
+          code=$?
+          set -e
+          cat reports/runtime/red.log
+          echo "RED_EXIT=$code" | tee reports/runtime/exit-codes.log
+          test "$code" -eq 1
+          grep -q 'TEST_SUMMARY total=10 failed=1' reports/runtime/red.log
+          timeout 60 "$GODOT_BIN" --headless --path "$PWD" --script res://tests/run_tests.gd 2>&1 | tee reports/runtime/green.log
+          grep -q 'TEST_SUMMARY total=9 failed=0' reports/runtime/green.log
+          echo GREEN_EXIT=0 >> reports/runtime/exit-codes.log
+      - name: Real X11 window and OS input capture
+        run: timeout 120 xvfb-run -a -s '-screen 0 1280x720x24' bash tools/capture.sh "$GODOT_BIN"
+      - name: Preserve actual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-cli-evidence
+          path: reports/runtime/
+          if-no-files-found: warn

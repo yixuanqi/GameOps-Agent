@@ -1,0 +1,2 @@
+# CLI workflow
+CI downloads pinned official engine ZIP, verifies version, records help, generates original GLB, imports, runs intentional failure and passing assertions, captures via actual X11 keyboard input. See workflow artifact. Any test or capture failure fails CI. Windows export and GPU benchmarks not yet included.

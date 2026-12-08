@@ -1,0 +1,2 @@
+# Godot development agent
+Use Loop Engineering + TDD: actual Red, minimal change, Green, real window capture, inspect, commit. Do not use mock evidence. Keep this isolated branch, never modify main. No formal RPG or product decisions. Report CLI-01 through CLI-08 independently. Software rendering is not target GPU performance. Preserve original logs and screenshot. No paid or unlicensed assets.

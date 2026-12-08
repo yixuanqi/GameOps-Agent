@@ -1,0 +1,2 @@
+asset_id,title,author,source,license,format,path
+survey_beacon,Original CLI fixture,Project agent,tools/make_fixture.py,Original project fixture,GLB,assets/survey_beacon.glb

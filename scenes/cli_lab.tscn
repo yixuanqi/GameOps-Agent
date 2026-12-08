@@ -1,0 +1,58 @@
+[gd_scene load_steps=12 format=3]
+[ext_resource type="Script" path="res://scripts/player.gd" id="1"]
+[ext_resource type="Material" path="res://scenes/floor_material.tres" id="2"]
+[ext_resource type="Script" path="res://scripts/lab.gd" id="3"]
+[ext_resource type="PackedScene" path="res://assets/survey_beacon.glb" id="4"]
+[sub_resource type="BoxShape3D" id="FloorShape"]
+size = Vector3(20, 1, 20)
+[sub_resource type="BoxMesh" id="FloorMesh"]
+material = ExtResource("2")
+size = Vector3(20, 1, 20)
+[sub_resource type="CapsuleShape3D" id="PlayerShape"]
+radius = 0.35
+height = 1.6
+[sub_resource type="CapsuleMesh" id="PlayerMesh"]
+radius = 0.35
+height = 1.6
+[sub_resource type="BoxShape3D" id="WallShape"]
+size = Vector3(1, 3, 8)
+[sub_resource type="BoxMesh" id="WallMesh"]
+size = Vector3(1, 3, 8)
+[sub_resource type="Environment" id="Env"]
+background_mode = 1
+background_color = Color(0.39, 0.55, 0.66, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.8, 0.9, 1, 1)
+ambient_light_energy = 0.6
+[node name="CliLab" type="Node3D"]
+script = ExtResource("3")
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env")
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, -35, 0)
+shadow_enabled = true
+[node name="Floor" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("FloorShape")
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("FloorMesh")
+[node name="Wall" type="StaticBody3D" parent="."]
+position = Vector3(3, 1.5, 0)
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Wall"]
+shape = SubResource("WallShape")
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Wall"]
+mesh = SubResource("WallMesh")
+[node name="Player" type="CharacterBody3D" parent="."]
+position = Vector3(0, 1.2, 0)
+script = ExtResource("1")
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Player"]
+shape = SubResource("PlayerShape")
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Player"]
+mesh = SubResource("PlayerMesh")
+[node name="Camera3D" type="Camera3D" parent="Player"]
+position = Vector3(0, 6, 9)
+rotation_degrees = Vector3(-33.7, 0, 0)
+current = true
+[node name="SurveyBeacon" parent="." instance=ExtResource("4")]
+position = Vector3(-2, 0, -3)
