@@ -153,11 +153,12 @@ func fire(shot:Dictionary)->void:
 	velocity.y+=minf(2.1,delta.length()*.15)
 	var node:=make_arrow();node.name="FlyingArrow";node.global_position=origin;face_dir(node,velocity)
 	node.scale.z=attached_length/ARROW_LENGTH
-	max_release_angle=maxf(max_release_angle,rad_to_deg(attached_direction.angle_to(velocity.normalized())))
+	var release_angle:=rad_to_deg(attached_direction.angle_to(velocity.normalized()))
+	max_release_angle=maxf(max_release_angle,release_angle)
 	nocked.visible=false
 	fired+=1
 	projectiles.append({"node":node,"velocity":velocity,"origin":origin,"age":0.0,"id":fired,"charge":charge})
-	shot_log.append({"id":fired,"charge":charge,"origin":str(origin),"target":str(target)})
+	shot_log.append({"id":fired,"charge":charge,"origin":str(origin),"target":str(target),"release_angle_deg":release_angle})
 	print("ARROW_LAUNCHED ",fired," charge=",charge)
 func update(delta:float)->void:
 	var s:Dictionary=hero.call("pop_shot")

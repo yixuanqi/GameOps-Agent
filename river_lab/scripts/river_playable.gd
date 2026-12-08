@@ -396,7 +396,7 @@ func run_ability_test(delta:float)->void:
 	if total_time>16:finish_ability_test()
 func finish_ability_test()->void:
 	var a:=archery.report();var abilities:=hero.abilities_report()
-	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20,"nocked_geometry":a["nock_samples"]>10 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02}
+	var checks:Dictionary={"held_then_released":hero.aim_starts==2 and hero.shots_requested==2 and a["fired"]==2,"actual_flight":a["flight_samples"]>4 and a["max_travel_m"]>1.0,"actual_enemy_damage":a["hits"]==1 and arrow_damage_events.size()==1 and guards[0].hp==ability_start_hp-34,"blocked_or_ground":a["blocked_shots"]>=1,"no_sword_and_bow":a["visible_weapon_conflicts"]==0,"pose_admission":hero.bow_pose_bad==0 and hero.bow_pose_samples>20,"nocked_geometry":a["nock_samples"]>10 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02,"release_direction":a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>10}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
 	var report:Dictionary={"checks":checks,"stage":ability_stage,"archery":a,"abilities":abilities,"damage":arrow_damage_events}
@@ -414,6 +414,7 @@ func finish_input_smoke()->void:
 	checks["camera_drag_not_attack"]=drag_count>=1 and drag_false_attacks==0 and orbit_camera.orbit_radians>.20
 	checks["camera_center_reticle"]=aim_center_frames>5
 	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
+	checks["release_direction"]=a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>5
 	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])

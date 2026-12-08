@@ -38,6 +38,9 @@ var bow_release_pending:bool=false
 var bow_pose_bad:int=0
 var bow_pose_samples:int=0
 var ability_admission:Dictionary={}
+var aim_alignment_samples:int=0
+var aim_alignment_fallbacks:int=0
+var aim_alignment_peak:float=0.0
 func tune_combat()->bool:
 	if not super.tune_combat():return false
 	for clip:String in [TREAD,AIM,RELEASE]:
@@ -114,12 +117,105 @@ func cancel_bow()->void:
 func take_damage(amount:int,source:String)->Dictionary:
 	cancel_bow()
 	return super.take_damage(amount,source)
+func launch_direction(origin:Vector3)->Vector3:
+	var d:=aim_target-origin
+	if d.length()<.25:d=Vector3(land_direction.x,0,land_direction.y)*8.0
+	var v:=d.normalized()*lerpf(14.0,25.0,aim_charge)
+	v.y+=minf(2.1,d.length()*.15)
+	return v.normalized()
+func rotate_bone_to(bone:int,from:Vector3,to:Vector3)->void:
+	if from.length_squared()<.00000001 or to.length_squared()<.00000001:return
+	var q:=Quaternion(from.normalized(),to.normalized())
+	var parent:=skeleton.get_bone_parent(bone)
+	var parent_q:=Quaternion.IDENTITY
+	if parent>=0:parent_q=skeleton.get_bone_global_pose(parent).basis.orthonormalized().get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(bone,(parent_q.inverse()*q*parent_q*skeleton.get_bone_pose_rotation(bone)).normalized())
+	skeleton.force_update_all_bone_transforms()
+func solve_arm(side:String,target_world:Vector3)->void:
+	var wrist:int=audit.indices["hand."+side]
+	var lower:int=audit.indices["lowerarm."+side]
+	var upper:=skeleton.get_bone_parent(lower)
+	if upper<0:return
+	var a:=skeleton.get_bone_global_pose(upper).origin
+	var b:=skeleton.get_bone_global_pose(lower).origin
+	var c:=skeleton.get_bone_global_pose(wrist).origin
+	var l1:=a.distance_to(b);var l2:=b.distance_to(c)
+	if l1<.0001 or l2<.0001:return
+	var t:=skeleton.to_local(target_world)-a
+	if t.length()<.0001:return
+	var dir:=t.normalized()
+	var epsilon:=minf(l1,l2)*.015
+	var dist:=clampf(t.length(),absf(l1-l2)+epsilon,l1+l2-epsilon)
+	var along:float=(l1*l1-l2*l2+dist*dist)/(2.0*dist)
+	var bend:Vector3=(b-a)-dir*(b-a).dot(dir)
+	if bend.length_squared()<.00000001:bend=dir.cross(Vector3.UP)
+	if bend.length_squared()<.00000001:bend=dir.cross(Vector3.RIGHT)
+	var elbow:=a+dir*along+bend.normalized()*sqrt(maxf(0.0,l1*l1-along*along))
+	rotate_bone_to(upper,b-a,elbow-a)
+	var actual_elbow:=skeleton.get_bone_global_pose(lower).origin
+	var actual_hand:=skeleton.get_bone_global_pose(wrist).origin
+	rotate_bone_to(lower,actual_hand-actual_elbow,a+dir*dist-actual_elbow)
+func align_bow_pose(delta:float)->void:
+	# Aim pose uses real skinned joints, not an arrow detached from the two hands.
+	var rest:=audit.pos("hand.l")+Vector3.UP*.052
+	var draw:=audit.pos("hand.r")
+	var d:=rest-draw
+	if d.length()<.05:return
+	var desired:=launch_direction(rest)
+	var horizontal:=Vector2(d.x,d.z)
+	var aim_horizontal:=Vector2(desired.x,desired.z)
+	if horizontal.length()>.03 and aim_horizontal.length()>.03:
+		var correction:=angle_difference(atan2(horizontal.x,horizontal.y),atan2(aim_horizontal.x,aim_horizontal.y))
+		visual.rotation.y+=clampf(correction,-delta*28.0,delta*28.0)
+		skeleton.force_update_all_bone_transforms()
+	rest=audit.pos("hand.l")+Vector3.UP*.052;draw=audit.pos("hand.r")
+	var middle:Vector3=(rest+draw)*.5
+	var original_length:float=clampf(rest.distance_to(draw),.27,.65)
+	var saved:Dictionary={}
+	for side:String in ["l","r"]:
+		var lower:int=audit.indices["lowerarm."+side]
+		var upper:=skeleton.get_bone_parent(lower)
+		saved[lower]=skeleton.get_bone_pose_rotation(lower)
+		if upper>=0:saved[upper]=skeleton.get_bone_pose_rotation(upper)
+	var best:Dictionary={}
+	var best_angle:float=999.0
+	# Try the source draw distance first; shorter alternatives are used only if reach or head clearance requires it.
+	for length:float in [original_length,.42,.31,.55,.24]:
+		for bone:int in saved:skeleton.set_bone_pose_rotation(bone,saved[bone])
+		skeleton.force_update_all_bone_transforms()
+		var wish:=launch_direction(middle)
+		for i:int in range(3):
+			wish=launch_direction(middle+wish*(.415-length*.5))
+		var wanted_l:=middle+wish*length*.5-Vector3.UP*.052
+		var wanted_r:=middle-wish*length*.5
+		solve_arm("l",wanted_l);solve_arm("r",wanted_r)
+		var actual_rest:=audit.pos("hand.l")+Vector3.UP*.052
+		var actual_draw:=audit.pos("hand.r")
+		var actual:=actual_rest-actual_draw
+		if actual.length()<.20:continue
+		var axis:=actual.normalized()
+		var center:=actual_draw+axis*(maxf(.83,actual.length()+.13)*.5)
+		var angle:=rad_to_deg(axis.angle_to(launch_direction(center)))
+		if angle>=best_angle:continue
+		var safety:=swim_audit.measure()
+		if not bool(safety.get("valid",false)) or int(safety.get("inside_vertices",1))>0:continue
+		best_angle=angle;best.clear()
+		for bone:int in saved:best[bone]=skeleton.get_bone_pose_rotation(bone)
+		if angle<3.0:break
+	if best.is_empty():
+		aim_alignment_fallbacks+=1
+		for bone:int in saved:skeleton.set_bone_pose_rotation(bone,saved[bone])
+	else:
+		for bone:int in best:skeleton.set_bone_pose_rotation(bone,best[bone])
+		aim_alignment_samples+=1
+		if state_time>.18:aim_alignment_peak=maxf(aim_alignment_peak,best_angle)
+	skeleton.force_update_all_bone_transforms()
 func _bow_advance(delta:float,axis:Vector2)->void:
 	sim_time+=delta;state_time+=delta
 	var direction:=Vector2(aim_target.x-position.x,aim_target.z-position.z)
 	if direction.length()>.08:
 		land_direction=direction.normalized()
-		visual.rotation.y=lerp_angle(visual.rotation.y,atan2(direction.x,direction.y),minf(1.0,delta*22.0))
+		# The two-hand constraint below owns the visual archery stance yaw.
 	visual.rotation.x=0
 	var move:=axis.limit_length(1.0)*1.10 if state=="bow_aim" else Vector2.ZERO
 	var next:=position+Vector3(move.x,0,move.y)*delta
@@ -130,6 +226,7 @@ func _bow_advance(delta:float,axis:Vector2)->void:
 		cancel_bow();return
 	if state=="bow_aim":aim_charge=minf(1.0,aim_charge+delta/.65)
 	anim.advance(delta);skeleton.force_update_all_bone_transforms()
+	if state=="bow_aim" or bow_release_pending:align_bow_pose(delta)
 	var audit_pose:=swim_audit.measure()
 	bow_pose_samples+=1
 	if int(audit_pose.get("inside_vertices",1))>0:bow_pose_bad+=1
@@ -163,4 +260,4 @@ func advance(delta:float,axis:Vector2,attack:bool,jump:bool)->void:
 func pop_shot()->Dictionary:
 	var s:=shot_pending.duplicate(true);shot_pending.clear();return s
 func abilities_report()->Dictionary:
-	return {"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}
+	return {"aim_alignment_samples":aim_alignment_samples,"aim_alignment_fallbacks":aim_alignment_fallbacks,"aim_alignment_peak_deg":aim_alignment_peak,"swim_sprint_ticks":swim_sprint_ticks,"swim_normal_ticks":swim_normal_ticks,"swim_sprint_speed_mps":swim_sprint_distance*60/maxi(swim_sprint_ticks,1),"swim_normal_speed_mps":swim_normal_distance*60/maxi(swim_normal_ticks,1),"swim_sprint_seen":swim_sprint_seen,"swim_sprint_released":swim_sprint_released,"tread_samples":tread_samples,"tread_stable_samples":tread_stable_samples,"tread_bad_frames":tread_bad_frames,"tread_max_pitch_rad":tread_max_pitch,"tread_head_clearance_m":tread_head_clearance,"tread_resume_count":tread_resume_count,"sprint_ticks":sprint_ticks,"normal_ticks":normal_ticks,"sprint_speed_mps":sprint_distance*60/maxi(sprint_ticks,1),"normal_speed_mps":normal_distance*60/maxi(normal_ticks,1),"aim_starts":aim_starts,"aim_cancels":aim_cancels,"shots_requested":shots_requested,"bow_pose_bad_frames":bow_pose_bad,"bow_pose_samples":bow_pose_samples,"clip_admission":ability_admission}

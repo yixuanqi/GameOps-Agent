@@ -4,6 +4,9 @@ const FADE=preload("res://shaders/camera_foliage_fade.gdshader")
 const RADIUS:float=.28
 var yaw:float=-.60
 var pitch:float=.36
+var view_yaw:float=-.60
+var view_pitch:float=.36
+var view_initialized:bool=false
 var aim_blend:float=0
 var distance:float=-1
 var recovery:float=0
@@ -27,7 +30,7 @@ func orbit(relative:Vector2,aim:bool=false)->void:
 	pitch=clampf(pitch+relative.y*speed,-.32 if aim else .10,1.02)
 	orbit_radians+=relative.length()*speed
 func movement(input:Vector2)->Vector2:
-	var radial:=Vector2(sin(yaw),cos(yaw))
+	var radial:=Vector2(sin(view_yaw),cos(view_yaw))
 	return (Vector2(radial.y,-radial.x)*input.x+radial*input.y).limit_length(1)
 func register_prop(root:Node3D,role:String)->void:
 	if not (role.begins_with("tree") or role=="bush"):return
@@ -97,11 +100,15 @@ func update_foliage(delta:float,eye:Vector3,focus:Vector3)->void:
 			(r["material"] as ShaderMaterial).set_shader_parameter("coverage",value)
 func update(delta:float,aim:bool)->void:
 	if not is_instance_valid(camera) or not is_instance_valid(actor):return
+	if not view_initialized:
+		view_yaw=yaw;view_pitch=pitch;view_initialized=true
+	view_yaw=wrapf(view_yaw+clampf(angle_difference(view_yaw,yaw),-delta*7.0,delta*7.0),-PI,PI)
+	view_pitch=move_toward(view_pitch,pitch,delta*5.0)
 	aim_blend=move_toward(aim_blend,1.0 if aim else 0.0,delta*6.5)
-	var radial:=Vector3(sin(yaw),0,cos(yaw))
+	var radial:=Vector3(sin(view_yaw),0,cos(view_yaw))
 	var side:=Vector3(radial.z,0,-radial.x)
 	var focus:=actor.global_position+Vector3.UP*lerpf(.45,.60,aim_blend)+side*.62*aim_blend
-	var p:=lerpf(maxf(.10,pitch),pitch,aim_blend)
+	var p:=lerpf(maxf(.10,view_pitch),view_pitch,aim_blend)
 	var offset:=radial*cos(p)+Vector3.UP*sin(p)
 	var wet:bool=actor.get("state") in ["swim","shore_exit","wade"]
 	var desired:float=lerpf(5.9 if wet else 7.4,3.15,aim_blend)
