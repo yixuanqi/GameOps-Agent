@@ -81,9 +81,10 @@ with log.open("w") as stream:
             if trace()[3:5] == (False, False):
                 break
         assert trace()[3:5] == (False, False)
+        start_segment = time.monotonic()
         walk(1,9)
         key("key","e")
-        time.sleep(.5)
+        time.sleep(1)
         assert trace()[3:5] == (False, True)
         walk(1,5.3)
         walk(0,8,"wet")
@@ -91,6 +92,13 @@ with log.open("w") as stream:
         key("key","e")
         time.sleep(4)
         assert trace()[3:5] == (True, True)
+        walk(1,12)
+        walk(0,-9,"dry")
+        walk(1,9)
+        time.sleep(2)
+        capture(out/"mill-return.png")
+        duration = time.monotonic() - start_segment
+        (out/"mill-segment.txt").write_text(str(duration))
         print("MILL_WINDOW_ROUTES PASS",flush=True)
     finally:
         game.terminate()

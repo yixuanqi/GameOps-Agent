@@ -64,6 +64,10 @@ jobs:
             trap "kill -INT $recorder; wait $recorder || true" EXIT
             python river_lab/tools/test_mill_window.py
           '
+      - name: Save the continuous wet-out bridge-back trip
+        run: |
+          duration=$(cat river_lab/reports/mill-segment.txt)
+          ffmpeg -v error -sseof "-$duration" -i river_lab/reports/mill.mkv -c:v libx264 -preset fast -crf 20 -c:a aac -movflags +faststart river_lab/reports/mill-return.mp4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
