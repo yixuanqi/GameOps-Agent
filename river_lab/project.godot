@@ -1,7 +1,7 @@
 config_version=5
 [application]
-config/name="Lowpoly River Combat Lab"
-run/main_scene="res://scenes/river.tscn"
+config/name="River Playable Lab"
+run/main_scene="res://scenes/river_playable.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 [display]
 window/size/viewport_width=1280
