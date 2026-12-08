@@ -83,7 +83,15 @@ def turn(goal):
             if abs(err)<.045: break
             xt.XTestFakeRelativeMotionEvent(display,max(-50,min(50,round(-err/.008))),0,0)
             x.XSync(display,0)
-            time.sleep(.22)
+            # XSync only acknowledges X11. Wait for Godot to sample the drag
+            # before using its yaw to calculate the next mouse movement.
+            sent_yaw=float(last()[2])
+            deadline=time.monotonic()+3
+            while time.monotonic()<deadline and abs(float(last()[2])-sent_yaw)<.0001:
+                time.sleep(.035)
+            observed=last()[0]
+            while time.monotonic()<deadline and last()[0]==observed:
+                time.sleep(.035)
     finally:
         xt.XTestFakeButtonEvent(display,1,0,0)
         x.XSync(display,0)
