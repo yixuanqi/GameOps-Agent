@@ -1,9 +1,14 @@
 extends Node3D
 const Actor=preload("res://scripts/river_actor.gd")
+const Water=preload("res://scripts/river_water_profile.gd")
+const PAINTED_WATER=preload("res://shaders/painted_water.gdshader")
 const SIZE:float=24.0
 const STEP:float=1.0
 const START:=Vector2(-8.2,2.0)
-const WATER_HALF:float=4.25
+const WATER_HALF:float=6.15
+var travel_sign:float=1.0
+var start_z:float=2.0
+var depth_report:Dictionary={}
 const GRASS:Array[Color]=[Color("#8aaf63"),Color("#92b76d"),Color("#83a95e"),Color("#799e58"),Color("#8cac64")]
 const LEAF:Array[Color]=[Color("#477c54"),Color("#60934e"),Color("#719e55"),Color("#3e7150"),Color("#56864d")]
 const STONE:Array[Color]=[Color("#818b83"),Color("#98a094"),Color("#707f7e"),Color("#9b9e87")]
@@ -37,23 +42,11 @@ var last_state:String=""
 var swim_time:float=0.0
 var visual_ready:bool=false
 func river_x(z:float)->float:
-	return 0.65*sin(z*0.14)+0.25*sin(z*0.31)
+	return Water.center(z)
 func h(x:float,z:float)->float:
-	var d:=absf(x-river_x(z))
-	# Smoothly sloped banks around a 5-6m channel. Stable dry combat clearing.
-	var channel:float=lerpf(-1.85,0.80,smoothstep(1.85,5.0,d))
-	var outer:=smoothstep(9.0,23.0,d)
-	var hills:=1.7+1.9*sin(z*0.13+x*0.08)*cos(x*0.13)+1.1*cos(z*0.22)
-	var undulation:=0.12*sin(z*0.29+x*0.23)*smoothstep(5.0,9.0,d)
-	return channel+outer*maxf(0.1,hills)+undulation
+	return Water.height(x,z)
 func surface_y(x:float,z:float)->float:
-	var xx:=clampf(x,-SIZE,SIZE-0.001)
-	var zz:=clampf(z,-SIZE,SIZE-0.001)
-	var x0:=floorf(xx);var z0:=floorf(zz)
-	var u:=xx-x0;var v:=zz-z0
-	var a:=h(x0,z0);var b:=h(x0+1,z0);var c:=h(x0,z0+1);var d:=h(x0+1,z0+1)
-	if u+v<=1.0:return a+(b-a)*u+(c-a)*v
-	return d+(c-d)*(1.0-u)+(b-d)*(1.0-v)
+	return Water.surface(x,z)
 func mat(color:Color)->StandardMaterial3D:
 	var key:=color.to_html()
 	if materials.has(key):return materials[key] as StandardMaterial3D
@@ -67,10 +60,15 @@ func triangle(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,color:Color)->void:
 		st.add_vertex(p)
 func land_color(x:float,z:float)->Color:
 	var d:=absf(x-river_x(z))
-	var r:float=sin(x*13.73+z*8.927)*0.5+0.5
-	var col:Color=GRASS[mini(GRASS.size()-1,int(r*GRASS.size()))]
-	if d<4.9:col=Color("#c2b18a").lerp(Color("#a4a18b"),r*0.55)
-	if d<3.1:col=Color("#668d87").lerp(Color("#8da69a"),r*0.4)
+	var r:float=sin(x*0.37+z*0.29)*0.5+0.5
+	var variation:float=sin(x*13.73+z*8.927)*0.5+0.5
+	var col:Color=Color("#86a960").lerp(Color("#98b871"),r*0.55).lerp(Color("#829c5d"),variation*0.12)
+	var shore:float=surface_y(x,z)
+	if d<7.0:
+		col=col.lerp(Color("#c3ae83").lerp(Color("#a4a087"),r*0.25),1.0-smoothstep(6.0,7.0,d))
+	if shore<0.08:
+		col=Color("#7b9788").lerp(Color("#b1a482"),smoothstep(-1.4,0.08,shore))
+	if shore< -1.4:col=Color("#466b68").lerp(Color("#68837b"),r*0.25)
 	# Worn grass at the combat clearing, not a tiled floor.
 	var path:=Vector2(x,z).distance_to(Vector2(-7.8,2.0))
 	if path<2.65:col=col.lerp(Color("#b6b279"),(1.0-path/2.65)*0.42)
@@ -108,52 +106,49 @@ func build_distant()->void:
 	st.generate_normals()
 	var n:=MeshInstance3D.new();n.name="FacetedMountainBackdrop";n.mesh=st.commit()
 	var m:=StandardMaterial3D.new();m.vertex_color_use_as_albedo=true;m.roughness=1.0;m.metallic_specular=0.1;n.material_override=m;add_child(n)
+func water_triangle(st:SurfaceTool,a:Vector2,b:Vector2,c:Vector2)->void:
+	if h(a.x,a.y)>=0 and h(b.x,b.y)>=0 and h(c.x,c.y)>=0:return
+	for p:Vector2 in [a,b,c]:
+		st.set_normal(Vector3.UP)
+		st.set_uv2(Vector2(Water.WATER_Y-h(p.x,p.y),0.0))
+		st.add_vertex(Vector3(p.x,Water.WATER_Y,p.y))
 func build_river()->void:
+	# The signed depth interpolates on the identical triangle diagonal as the terrain.
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var colors:Array[Color]=[Color("#419e9e"),Color("#50ada7"),Color("#64bdb1"),Color("#3f9c9c"),Color("#56b5ae")]
-	for iz in range(48):
-		var z:float=-SIZE+iz
-		for ix in range(6):
-			var left:float=-WATER_HALF+ix*(2*WATER_HALF/6)
-			var right:float=left+2*WATER_HALF/6
-			var a:=Vector3(river_x(z)+left,0,z);var b:=Vector3(river_x(z)+right,0,z)
-			var c:=Vector3(river_x(z+1)+left,0,z+1);var d:=Vector3(river_x(z+1)+right,0,z+1)
-			triangle(st,a,b,c,colors[(ix*3+iz*7)%5])
-			triangle(st,b,d,c,colors[(ix*5+iz*3+1)%5])
-	st.generate_normals()
-	var n:=MeshInstance3D.new();n.name="RiverSurface";n.mesh=st.commit()
-	var sh:=Shader.new()
-	sh.code="""shader_type spatial;
-	render_mode blend_mix,depth_draw_never,cull_disabled;
-	varying vec2 pos;
-	void vertex(){pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xz;}
-	void fragment(){
-		float glint=0.5+0.5*sin(pos.y*1.6+pos.x*0.7-TIME*1.4);
-		ALBEDO=COLOR.rgb*(0.90+0.10*glint);
-		ROUGHNESS=0.68;METALLIC=0.0;SPECULAR=0.18;
-		ALPHA=0.73;
-	}"""
-	var material:=ShaderMaterial.new();material.shader=sh;n.material_override=material
+	for ix in range(48):
+		for iz in range(48):
+			var x:float=-SIZE+ix;var z:float=-SIZE+iz
+			var a:=Vector2(x,z);var b:=Vector2(x+1,z);var c:=Vector2(x,z+1);var d:=Vector2(x+1,z+1)
+			water_triangle(st,a,b,c);water_triangle(st,b,d,c)
+	var n:=MeshInstance3D.new();n.name="HandPaintedWater";n.mesh=st.commit()
+	var material:=ShaderMaterial.new();material.shader=PAINTED_WATER;n.material_override=material
 	n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(n)
-	river=Area3D.new();river.name="PhysicalWaterVolume";river.collision_layer=0;river.collision_mask=1;river.monitoring=true;add_child(river)
-	# Curved segmented volume, independent of transparent rendering.
+	river=Area3D.new();river.name="WaterBroadPhase";river.collision_layer=0;river.collision_mask=1;river.monitoring=true;add_child(river)
 	for iz in range(24):
 		var z:float=-23.0+iz*2.0
-		var c:=CollisionShape3D.new();var shape:=BoxShape3D.new();shape.size=Vector3(5.6,2.65,2.08)
-		c.shape=shape;c.position=Vector3(river_x(z),-0.85,z);river.add_child(c)
-	# Sparse stylized flow streaks, not a repeating photographic water texture.
-	var lines:=SurfaceTool.new();lines.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(72):
-		var z:=rng.randf_range(-23.0,23.0);var offset:=rng.randf_range(-2.75,2.75)
-		var x:=river_x(z)+offset;var length:=rng.randf_range(0.28,0.90);var width:=rng.randf_range(0.015,0.055)
-		var a:=Vector3(x,0.021,z);var b:=Vector3(x+width,0.021,z+length*0.25);var c:=Vector3(x-0.02,0.021,z+length)
-		triangle(lines,a,b,c,Color("#b9ded1"))
-	lines.generate_normals()
-	var foam:=MeshInstance3D.new();foam.mesh=lines.commit()
-	var fm:=StandardMaterial3D.new();fm.vertex_color_use_as_albedo=true;fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;fm.cull_mode=BaseMaterial3D.CULL_DISABLED
-	foam.material_override=fm;foam.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(foam)
+		var c:=CollisionShape3D.new();var shape:=BoxShape3D.new();shape.size=Vector3(12.4,3.7,2.08)
+		c.shape=shape;c.position=Vector3(river_x(z),-1.05,z);river.add_child(c)
 func water_overlaps(body:Node3D)->bool:
-	return river.overlaps_body(body) and absf(body.position.x-river_x(body.position.z))<2.75
+	return river.overlaps_body(body)
+func sample_depth_geometry()->Dictionary:
+	var samples:Array[Dictionary]=[]
+	var min_center:float=999.0;var maximum_error:float=0.0;var missing:int=0;var shallow_count:int=0
+	for z:int in range(-20,21):
+		for k:int in range(-12,13):
+			var x:float=river_x(z)+float(k)*0.5
+			var predicted:=surface_y(x,z)
+			var q:=PhysicsRayQueryParameters3D.create(Vector3(x,15,z),Vector3(x,-8,z),1,[player.get_rid()])
+			var hit:=get_world_3d().direct_space_state.intersect_ray(q)
+			if hit.is_empty():missing+=1;continue
+			var actual:float=Vector3(hit["position"]).y
+			maximum_error=maxf(maximum_error,absf(actual-predicted))
+			var depth:=maxf(0.0,Water.WATER_Y-actual)
+			if k==0:min_center=minf(min_center,depth)
+			if depth>0.05 and depth<0.50:shallow_count+=1
+			samples.append({"x":x,"z":z,"offset_m":float(k)*0.5,"collision_height":actual,"predicted_height":predicted,"depth_m":depth})
+	var launch_x:float=river_x(start_z)-travel_sign*0.6
+	var jump_landing_depth:float=Water.depth(launch_x,start_z)
+	return {"samples":samples,"sample_count":samples.size(),"missing":missing,"minimum_center_depth":min_center,"max_geometry_error_m":maximum_error,"shallow_sample_count":shallow_count,"jump_zone_depth":jump_landing_depth,"pass":missing==0 and min_center>=2.4 and maximum_error<0.035 and shallow_count>0 and jump_landing_depth>=2.0}
 func bounds(n:Node3D)->AABB:
 	var result:=AABB();var found:bool=false
 	for item:Node in n.find_children("*","MeshInstance3D",true,false):
@@ -196,7 +191,7 @@ func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->
 	var d:=absf(x-river_x(z))
 	if is_tree and x>-16.5-radius and x<2.0+radius and z>-2.5-radius and z<11.0+radius:
 		n.free();rejected+=1;return
-	if d<3.7+radius or (x>-11.6-radius and x<6.5+radius and z>-9.0-radius and z<5.1+radius):
+	if d<6.4+radius or (x>-11.6-radius and x<11.6+radius and z>-9.0-radius and z<5.1+radius):
 		n.free();rejected+=1;return
 	var y:=surface_y(x,z);var spread:float=0.0
 	var sample_r:=minf(radius,0.50) if is_tree else radius
@@ -232,14 +227,14 @@ func scatter()->void:
 		place("bush",x,z,rng.randf_range(0.42,1.0),rng.randf_range(0,TAU),i)
 	for i in range(70):
 		var z:=rng.randf_range(-22.0,22.0)
-		var x:=river_x(z)+rng.randf_range(4.3,8.6)*(-1.0 if i%2==0 else 1.0)
+		var x:=river_x(z)+rng.randf_range(6.65,10.2)*(-1.0 if i%2==0 else 1.0)
 		place("rock_a" if i%2==0 else "rock_b",x,z,rng.randf_range(0.38,1.45),rng.randf_range(0,TAU),i)
 func make_details()->void:
 	var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(480):
 		var x:=rng.randf_range(-22,22);var z:=rng.randf_range(-22,22)
 		var d:=absf(x-river_x(z))
-		if d<3.75 or (x>-9.6 and x<4.6 and absf(z-2)<1.4) or (x>-3.2 and x<3.2):continue
+		if d<6.0 or (x>-9.6 and x<4.6 and absf(z-2)<1.4) or (x>-3.2 and x<3.2):continue
 		var center:=Vector3(x,surface_y(x,z)+0.018,z)
 		var col:Color=Color("#648b49").lerp(Color("#a7bd69"),rng.randf())
 		for j in range(4):
@@ -270,9 +265,21 @@ func light_scene()->void:
 	var sun:=DirectionalLight3D.new();sun.rotation_degrees=Vector3(-49,-42,0);sun.light_color=Color("#fff0d2");sun.light_energy=0.82
 	sun.shadow_enabled=true;sun.directional_shadow_max_distance=65;add_child(sun)
 func make_wake()->MeshInstance3D:
-	var n:=MeshInstance3D.new();var m:=TorusMesh.new();m.inner_radius=0.39;m.outer_radius=0.43;m.rings=28;m.ring_segments=6;n.mesh=m
-	var fm:=StandardMaterial3D.new();fm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;fm.albedo_color=Color("#d5f0df")
-	n.material_override=fm;n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;water_fx.add_child(n);n.visible=false
+	var n:=MeshInstance3D.new();var m:=PlaneMesh.new();m.size=Vector2(2.1,2.1);n.mesh=m
+	var sh:=Shader.new()
+	sh.code="""shader_type spatial;
+	render_mode unshaded,blend_mix,depth_draw_never,cull_disabled;
+	uniform float life:hint_range(0.0,1.0)=0.0;
+	void fragment(){
+		vec2 p=(UV-vec2(0.5))*2.0;
+		float angle=atan(p.y,p.x);
+		float d=abs(length(p)-0.66-0.035*sin(angle*5.0));
+		float line=1.0-smoothstep(0.016,0.052,d);
+		float broken=smoothstep(-0.30,0.55,sin(angle*3.0+life*2.4));
+		ALBEDO=vec3(0.74,0.94,0.87);
+		ALPHA=line*broken*(1.0-life)*0.65;
+	}"""
+	var fm:=ShaderMaterial.new();fm.shader=sh;n.material_override=fm;n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;water_fx.add_child(n);n.visible=false
 	return n
 func make_fx()->void:
 	water_fx=Node3D.new();add_child(water_fx)
@@ -288,7 +295,8 @@ func update_fx()->void:
 			var ring:MeshInstance3D=wake_a if i==0 else wake_b
 			var f:float=fposmod(t*1.25+float(i)*0.5,1.0)
 			ring.position=Vector3(player.position.x-player.land_direction.x*f*0.65,0.04,player.position.z-player.land_direction.y*f*0.65)
-			ring.scale=Vector3(0.65+f*1.25,0.14,0.55+f*1.30)
+			ring.scale=Vector3(0.65+f*0.90,1.0,0.55+f*1.15)
+			(ring.material_override as ShaderMaterial).set_shader_parameter("life",f)
 	for i in range(splash.size()):
 		var n:=splash[i]
 		var t:float=player.state_time
@@ -298,7 +306,7 @@ func update_fx()->void:
 			n.position=Vector3(player.swim_start.x+cos(a)*t*1.75,maxf(0.04,3.2*t-5.8*t*t),player.swim_start.z+sin(a)*t*1.75)
 func make_hud()->void:
 	var layer:=CanvasLayer.new();add_child(layer)
-	var label:=Label.new();label.position=Vector2(26,22);label.text="RIVER LAB   /   LOW POLY"
+	var label:=Label.new();label.position=Vector2(26,22);label.text="RIVER LAB   /   PAINTED WATER"
 	var settings:=LabelSettings.new();settings.font_size=18;settings.font_color=Color("#f8f4db");settings.outline_size=5;settings.outline_color=Color("#2c4c3b")
 	label.label_settings=settings;layer.add_child(label)
 	status_label=Label.new();status_label.position=Vector2(26,50)
@@ -316,6 +324,7 @@ func _ready()->void:
 		if idx+1>=args.size() or DisplayServer.get_name()=="headless":get_tree().quit(2);return
 		capture_path=args[idx+1]
 	auto_mode=not "--manual" in args
+	if "--reverse" in args:travel_sign=-1.0;start_z=-2.0
 	var f:=FileAccess.open("res://assets/catalog.json",FileAccess.READ)
 	if f==null:push_error("Missing locked lowpoly assets; execute acquire_assets.py");get_tree().quit(2);return
 	catalog=JSON.parse_string(f.get_as_text())
@@ -330,7 +339,7 @@ func _ready()->void:
 		prefabs[role]=scene
 	light_scene();build_ground();build_distant();build_river();scatter();make_details();make_fx()
 	player=Actor.new();player.name="Hero";add_child(player)
-	if not player.setup(self,prefabs["hero"],Vector3(START.x,surface_y(START.x,START.y)+1.05,START.y)):
+	if not player.setup(self,prefabs["hero"],Vector3(-8.8*travel_sign,surface_y(-8.8*travel_sign,start_z)+1.05,start_z)):
 		push_error("Rig setup failed");get_tree().quit(2);return
 	camera=Camera3D.new();camera.name="DemoCamera";camera.fov=47.0;camera.near=0.12;camera.far=165;add_child(camera);camera.current=true
 	get_viewport().msaa_3d=Viewport.MSAA_2X
@@ -349,7 +358,8 @@ func update_camera(delta:float)->void:
 	var offset:=Vector3(-4.8,3.25,6.9)
 	if phase=="intro":offset=Vector3(-4.5,3.5,6.7)
 	if player.state.begins_with("attack"):offset=Vector3(-3.9,2.65,5.6)
-	if wet:offset=Vector3(-4.3,3.25,5.9);focus=p+Vector3(0,0.25,-0.25)
+	if wet:offset=Vector3(-4.0,2.95,5.6);focus=p+Vector3(0,0.18,-0.25)
+	if player.state=="wade":offset=Vector3(-3.8,2.65,5.2);focus=p+Vector3(0,0.3,0)
 	var wanted:=p+offset
 	wanted.y=maxf(wanted.y,surface_y(wanted.x,wanted.z)+1.1)
 	var ray:=PhysicsRayQueryParameters3D.create(focus,wanted,3,[player.get_rid()])
@@ -379,16 +389,24 @@ func _physics_process(delta:float)->void:
 				if phase_time>0.38:request_capture("01-clearing")
 				if phase_time>0.8 and player.is_on_floor():change_phase("attack_a");attack=true
 			"attack_a":
-				if player.state=="attack_a" and player.state_time>player.attack_durations[0]*0.42:request_capture("02-attack-a")
+				if player.state=="attack_a":
+					if player.state_time>player.attack_durations[0]*0.20:request_capture("02a-attack-a-windup")
+					if player.state_time>player.attack_durations[0]*0.42:request_capture("02-attack-a")
+					if player.state_time>player.attack_durations[0]*0.65:request_capture("02b-attack-a-impact")
+					if player.state_time>player.attack_durations[0]*0.85:request_capture("02c-attack-a-recovery")
 				if player.attack_count==1 and player.state=="land":change_phase("attack_b");attack=true
 			"attack_b":
-				if player.state=="attack_b" and player.state_time>player.attack_durations[1]*0.42:request_capture("03-attack-b")
+				if player.state=="attack_b":
+					if player.state_time>player.attack_durations[1]*0.20:request_capture("03a-attack-b-windup")
+					if player.state_time>player.attack_durations[1]*0.42:request_capture("03-attack-b")
+					if player.state_time>player.attack_durations[1]*0.65:request_capture("03b-attack-b-impact")
+					if player.state_time>player.attack_durations[1]*0.85:request_capture("03c-attack-b-recovery")
 				if player.attack_count==2 and player.state=="land":change_phase("run")
 			"run":
-				axis=Vector2.RIGHT
-				if player.position.x>-5.05:change_phase("jump");jump=true
+				axis=Vector2(travel_sign,0)
+				if travel_sign*(player.position.x-river_x(player.position.z))>-5.85:change_phase("jump");jump=true
 			"jump":
-				axis=Vector2.RIGHT
+				axis=Vector2(travel_sign,0)
 				if player.state=="jump" and player.state_time>0.35:request_capture("04-jump")
 				if player.state=="swim":change_phase("swim")
 			"swim":
@@ -398,8 +416,9 @@ func _physics_process(delta:float)->void:
 				if phase_time>2.1:request_capture("07-swim-stroke")
 				if phase_time>3.1:change_phase("exit")
 			"exit":
-				axis=Vector2.RIGHT
-				if player.exited_water and player.is_on_floor() and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>5.05:
+				axis=Vector2(travel_sign,0)
+				if player.state=="wade" and player.state_time>0.08:request_capture("07b-wade-exit")
+				if player.exited_water and player.is_on_floor() and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>6.45:
 					change_phase("done");axis=Vector2.ZERO
 			"done":
 				if phase_time>0.45:request_capture("08-bank-exit")
@@ -424,6 +443,8 @@ func finish_demo()->void:
 		for j in range(i):
 			var a:Vector3=occupied[i];var b:Vector3=occupied[j]
 			if Vector2(a.x,a.y).distance_to(Vector2(b.x,b.y))<a.z+b.z+0.15:overlaps+=1
+	depth_report=sample_depth_geometry()
+	var motion:Dictionary=player.audit.report()
 	var checks:Dictionary={
 		"rig":player.skeleton.get_bone_count()>10 and player.anim.has_animation("River_Swim_Authored"),
 		"attack_twice":player.attack_count==2,
@@ -432,18 +453,37 @@ func finish_demo()->void:
 		"real_water_contact":player.water_contact,
 		"swim_distance":player.swim_distance>3.0,
 		"swim_bone_motion":player.swim_bone_motion>0.02,
-		"exit":player.exited_water and player.state=="land" and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>5.0,
+		"exit":player.exited_water and player.state=="land" and surface_y(player.position.x,player.position.z)>0.55 and absf(player.position.x-river_x(player.position.z))>6.4,
 		"placement":prop_count>=35 and contact_max<0.12 and overlaps==0,
 		"style":catalog.size()==7,
-		"capture":capture_path=="" or capture_count==8
+		"capture":capture_path=="" or capture_count==15,
+		"depth_geometry":bool(depth_report["pass"]),
+		"wade_transition":player.wade_seen and player.swim_entries==1 and player.swim_exits==1 and player.max_wade_pitch<0.12,
+		"dry_swim_frames":player.max_dry_swim_frames==0,
+		"motion_geometry":player.audit.sword.size()>=12 and player.audit.live_frames>15
 	}
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
 	if "--force-red" in OS.get_cmdline_user_args():checks["deliberate_failure"]=false;ok=false
 	var report:Dictionary={"checks":checks,"phases":phase_log,"props":prop_count,"rejected":rejected,"contact_max":contact_max,"overlaps":overlaps,"attack_drift":player.attack_drift,"jump_peak":player.jump_peak,"swim_distance":player.swim_distance,"swim_bone_motion":player.swim_bone_motion,"captures":capture_count,"elapsed_simulation_s":total_time,"swim_source":"original same-rig authored keyframes"}
+	report["shore_trace_samples"]=player.shore_trace.size()
+	report["shore_max_dry_swim_frames"]=player.max_dry_swim_frames
+	report["swim_entries"]=player.swim_entries;report["swim_exits"]=player.swim_exits
+	report["max_wade_pitch_rad"]=player.max_wade_pitch
+	report["motion_proxy_admitted"]=motion["proxy_admitted"]
+	report["live_proxy_severe_frames"]=motion["live_severe_frames"]
+	report["selected_clips"]=motion["selected"]
+	report["depth_minimum_m"]=depth_report["minimum_center_depth"]
+	report["depth_geometry_error_m"]=depth_report["max_geometry_error_m"]
+	report["depth_sample_count"]=depth_report["sample_count"]
+	report["reverse"]=travel_sign<0
 	print("RIVER_RESULT ",JSON.stringify(report)," PASS=",ok)
 	var args:=OS.get_cmdline_user_args();var idx:=args.find("--report")
 	if idx>=0 and idx+1<args.size():
 		var f:=FileAccess.open(args[idx+1],FileAccess.WRITE)
 		if f!=null:f.store_string(JSON.stringify(report,"  "))
+		var stem:String=args[idx+1].get_basename()
+		for item:Array in [["-depth.json",depth_report],["-shore.json",player.shore_trace],["-motion.json",motion]]:
+			var details:=FileAccess.open(stem+str(item[0]),FileAccess.WRITE)
+			if details!=null:details.store_string(JSON.stringify(item[1],"  "))
 	get_tree().quit(0 if ok else 1)
