@@ -49,6 +49,10 @@ def main(root):
     gate('camera/real_shape_and_fade', 'CAMERA_V09 PASS' in (root/'camera-v09.log').read_text())
     gate('camera/authored_forest', 'CAMERA_MAP_V092 PASS' in (root/'camera-map-v092.log').read_text())
     gate('camera/medium_aim_framing',control['checks']['aim_composition'] and control['camera']['composition_bad']==0)
+    gate('input/aim_walk_os',control['checks']['aim_walk_os'] and all(v>=18 for v in control['aim_walk_input_ticks'].values()))
+    gate('gait/legacy_red','AIM_GAIT_V093 FAIL' in (root/'aim-gait-red.log').read_text())
+    gate('gait/actual_foot_lock','AIM_GAIT_V093 PASS' in (root/'aim-gait-green.log').read_text())
+    gate('gait/rendered_steps',len(list((root/'aim-gait-captures').glob('*.png')))==8 and (root/'aim-gait.mp4').stat().st_size>100000)
     gate('camera/real_forest_capture',all((root/'camera-map-captures'/(n+'.png')).is_file() for n in ['01-real-tree-occluded','02-real-tree-orbit']))
     gate('render/manual_captures', all((root/'os-captures'/(n+'.png')).is_file() for n in ['camera-orbit','bow-nocked-aim','bow-release']))
     details['ability']=ability['archery']

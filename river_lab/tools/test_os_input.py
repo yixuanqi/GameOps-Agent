@@ -46,6 +46,12 @@ with log.open('w',encoding='utf8') as f:
         x('mousedown','3')
         wait_marker('OS_BOW_AIM_STARTED')
         wait_marker('OS_BOW_HELD')
+        # Real aiming locomotion, opposite directions return near the initial point.
+        for key in ['a','d','w','s']:
+            x('keydown',key)
+            try:wait_marker('OS_AIM_WALK_'+key.upper())
+            finally:x('keyup',key)
+            time.sleep(.20)
         # Genuine held-RMB orbit crossing the wrap boundary, with small vertical variations.
         for i in range(8):
             x('mousemove_relative','--','280',str(25 if i%2==0 else -25))
@@ -62,6 +68,7 @@ with log.open('w',encoding='utf8') as f:
         assert d['events']['mouse_attack']==1 and d['actual_swings']['mouse_attack']==1,d
         assert all((caps/(name+'.png')).is_file() for name in ['camera-orbit','bow-nocked-aim','bow-release']),list(caps.glob('*.png'))
         assert len(list(caps.glob('bow-orbit-*.png')))>=6,d
+        assert all((caps/('bow-walk-'+key+'.png')).is_file() for key in ['a','d','w','s']),d
         print('REAL_OS_INPUT PASS',json.dumps(d))
     finally:
         if proc.poll() is None:

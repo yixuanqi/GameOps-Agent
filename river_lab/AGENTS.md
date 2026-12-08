@@ -38,3 +38,7 @@ Follow V0.9.1 in PLAYABLE_CONTRACT.md. Test actual held-RMB orbit through azimut
 
 ## V0.9.2 camera correction
 Read V0.9.2 in PLAYABLE_CONTRACT.md. Do not conflate player physics with camera visibility. Preserve exact old OS aim facing/arrow and combat/swim/death gates. Run real imported-map stress, not only box fixtures; no claim of final aesthetic approval from projection proxy.
+
+
+## V0.9.3 aim locomotion correction
+Read V0.9.3 PLAYABLE_CONTRACT.md. Lower body is layered independently while aiming; planted/swing ankle targets use physical displacement and actual rig. Run legacy-red/new-green four-direction foot measurements and genuine OS RMB movement; preserve all camera, bow, death and water gates. Verify actual captures and distinguish ankle proxy from exact sole contact.
