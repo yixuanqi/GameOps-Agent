@@ -291,12 +291,23 @@ func make_landings() -> void:
 			border.rotation.y = side*(i-2)*.14
 	for i in range(5):
 		var x := 5.72 + .46*i
-		var slope := atan((surface_y(x+.23,WET_Z)-surface_y(x-.23,WET_Z))/.46)
-		var dims := Vector3(.47/cos(slope), .06, 2.22-.08*i)
-		var center := Vector3(x, surface_y(x,WET_Z)+.025,WET_Z)
-		var tread := box(self,dims,center,"#ae8865" if i%2 else "#c7a67e")
-		tread.rotation.z = slope
-		solid_box(dims,center).rotation.z = slope
+		var half_width := 1.11-.04*i
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# Inlaid treads follow the same triangle-sampled bank as the actor's feet.
+		for col in range(3):
+			for row in range(12):
+				var x0 := x-.22+col*.145
+				var x1 := x0+.145
+				var z0 := WET_Z-half_width+2*half_width*row/12
+				var z1 := z0+2*half_width/12
+				for point: Vector2 in [Vector2(x0,z0),Vector2(x1,z0),Vector2(x0,z1),Vector2(x1,z0),Vector2(x1,z1),Vector2(x0,z1)]:
+					st.set_normal(Vector3.UP)
+					st.add_vertex(Vector3(point.x,surface_y(point.x,point.y)+.018,point.y))
+		var tread := MeshInstance3D.new()
+		tread.mesh=st.commit()
+		tread.material_override=mat(Color("#ae8865" if i%2 else "#c7a67e"))
+		add_child(tread)
 
 func make_pond() -> void:
 	var pond := Vector2(-7.45, 10.85)
