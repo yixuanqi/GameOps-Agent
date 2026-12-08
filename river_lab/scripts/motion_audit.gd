@@ -6,6 +6,7 @@ var sk:Skeleton3D
 var anim:AnimationPlayer
 var sword:Array[Dictionary]=[]
 var gear:Array[MeshInstance3D]=[]
+var attachment_log:Array[Dictionary]=[]
 var indices:Dictionary={}
 var result:Dictionary={}
 var selected:Array[String]=[]
@@ -27,6 +28,19 @@ func setup(model:Node3D,skeleton:Skeleton3D,animation:AnimationPlayer)->bool:
 		gear.append(mesh)
 		if not "riverequipmentsword" in path:continue
 		if mesh.mesh==null:continue
+		var attachment:BoneAttachment3D=null
+		var cursor:Node=mesh.get_parent()
+		while cursor!=null and cursor!=model:
+			if cursor is BoneAttachment3D:
+				attachment=cursor as BoneAttachment3D;break
+			cursor=cursor.get_parent()
+		var attach_index:int=-1
+		var attach_relative:=Transform3D.IDENTITY
+		if attachment!=null:
+			attach_index=attachment.bone_idx
+			if attach_index<0:attach_index=sk.find_bone(attachment.bone_name)
+			attach_relative=attachment.global_transform.affine_inverse()*mesh.global_transform
+		attachment_log.append({"mesh":str(mesh.get_path()),"skin":mesh.skin!=null,"attachment_index":attach_index,"attachment_bone":sk.get_bone_name(attach_index) if attach_index>=0 else "none","mesh_aabb":str(mesh.get_aabb()),"mesh_transform":str(mesh.global_transform)})
 		for surface in range(mesh.mesh.get_surface_count()):
 			var a:Array=mesh.mesh.surface_get_arrays(surface)
 			var verts:PackedVector3Array=a[Mesh.ARRAY_VERTEX]
@@ -53,16 +67,21 @@ func setup(model:Node3D,skeleton:Skeleton3D,animation:AnimationPlayer)->bool:
 						if bone<0:bone=mesh.skin.get_bind_bone(bind)
 						if bone<0 or bone>=sk.get_bone_count():continue
 						binds.append({"bone":bone,"weight":weights[j],"point":mesh.skin.get_bind_pose(bind)*verts[i]})
-				sword.append({"mesh":mesh,"vertex":verts[i],"binds":binds})
-	if sword.size()<12 or gear.size()<2:
+				sword.append({"mesh":mesh,"vertex":verts[i],"binds":binds,"attachment":attach_index,"relative":attach_relative})
+	print("MOTION_GEOMETRY ",JSON.stringify(attachment_log))
+	if sword.size()<12 or gear.size()!=1:
 		push_error("Actual equipment audit geometry unavailable sword="+str(sword.size())+" gear="+str(gear.size()));return false
-	result["geometry_samples"]=sword.size();result["equipment_meshes"]=gear.size()
+	result["geometry_samples"]=sword.size();result["equipment_meshes"]=gear.size();result["attachments"]=attachment_log
 	return true
 func pos(name:String)->Vector3:
 	return sk.global_transform*sk.get_bone_global_pose(int(indices[name])).origin
 func point(p:Dictionary,poses:Array[Transform3D])->Vector3:
 	var weights:Array=p["binds"]
 	if weights.is_empty():
+		var ai:int=p["attachment"]
+		if ai>=0:
+			var rel:Transform3D=p["relative"]
+			return sk.global_transform*poses[ai]*rel*Vector3(p["vertex"])
 		var mesh:MeshInstance3D=p["mesh"]
 		return mesh.global_transform*Vector3(p["vertex"])
 	var local:=Vector3.ZERO
@@ -116,6 +135,7 @@ func scan()->bool:
 		for i in range(count):
 			var t:float=minf(duration-0.0001,float(i)/60.0)
 			anim.seek(t,true)
+			anim.advance(0.0)
 			var m:=measure()
 			var clear:float=m["sword_clearance_m"]
 			var center:Vector3=m["sword_center"]
