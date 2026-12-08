@@ -1,4 +1,4 @@
-name: River Playable V0.9.1
+name: River Playable V0.9.2
 on:
   push:
     branches: ['spike/godot-3d-feasibility']
@@ -7,6 +7,7 @@ on:
       - 'river_lab/scripts/third_person_camera_rig.gd'
       - 'river_lab/shaders/camera_foliage_fade.gdshader'
       - 'river_lab/tests/camera_v09_tests.gd'
+      - 'river_lab/tests/camera_v092_map_tests.gd'
       - 'river_lab/scripts/imported_enemy.gd'
       - 'river_lab/scripts/creature_death_smoke.gd'
       - 'river_lab/scripts/playable_hero_v08.gd'
@@ -63,6 +64,12 @@ jobs:
           python river_lab/tools/acquire_assets.py 2>&1 | tee river_lab/reports/acquire.log
           timeout 180 "$GODOT_BIN" --headless --path river_lab --editor --import 2>&1 | tee river_lab/reports/import.log
           ! grep -E 'SCRIPT ERROR|Parse Error|Failed loading resource|ERROR:' river_lab/reports/import.log
+      - name: Reproduce tree occlusion on actual imported River Lab map
+        run: |
+          set -euo pipefail
+          timeout 65 "$GODOT_BIN" --headless --path river_lab --script res://tests/camera_v092_map_tests.gd 2>&1 | tee river_lab/reports/camera-map-v092.log
+          grep -q 'CAMERA_MAP_V092 PASS' river_lab/reports/camera-map-v092.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/camera-map-v092.log
       - name: Real ability projectile and block regression
         run: |
           set -euo pipefail
@@ -76,6 +83,13 @@ jobs:
           sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1 ffmpeg
           LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s '-screen 0 1280x720x24' python river_lab/tools/test_os_input.py 2>&1 | tee river_lab/reports/os-input-run.log
           grep -q 'REAL_OS_INPUT PASS' river_lab/reports/os-input-run.log
+      - name: Real authored forest camera captures
+        run: |
+          set -euo pipefail
+          mkdir -p river_lab/reports/camera-map-captures
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 210 xvfb-run -a -s '-screen 0 1280x720x24' "$GODOT_BIN" --path river_lab --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/camera_v092_map_tests.gd -- --camera-map-captures "$PWD/river_lab/reports/camera-map-captures" 2>&1 | tee river_lab/reports/camera-map-render.log
+          grep -q 'CAMERA_MAP_V092 PASS' river_lab/reports/camera-map-render.log
+          ! grep -E 'SCRIPT ERROR|ERROR:' river_lab/reports/camera-map-render.log
       - name: Forward and reverse actual encounters
         run: |
           set -euo pipefail

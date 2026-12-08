@@ -34,3 +34,7 @@ Read V0.9 section in PLAYABLE_CONTRACT.md. Preserve all earlier scene paths and 
 
 ## V0.9.1 correction
 Follow V0.9.1 in PLAYABLE_CONTRACT.md. Test actual held-RMB orbit through azimuth wrap (no forward-facing-toward-camera/behind-target regression), real arrow contact and old swim/shore/OS gates, HP-zero smoke and complete collider/visual cleanup on both banks. Keep all failure evidence, smoke capture and cleared-site capture, actual Windows export. No mock test or new art approval claim.
+
+
+## V0.9.2 camera correction
+Read V0.9.2 in PLAYABLE_CONTRACT.md. Do not conflate player physics with camera visibility. Preserve exact old OS aim facing/arrow and combat/swim/death gates. Run real imported-map stress, not only box fixtures; no claim of final aesthetic approval from projection proxy.

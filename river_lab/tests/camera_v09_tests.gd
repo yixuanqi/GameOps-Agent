@@ -52,6 +52,26 @@ func run()->void:
 	checks["no_lens_cut"]=float(rig.foliage[0]["coverage"])==0
 	for i:int in range(45):rig.update_foliage(1.0/60.0,Vector3(0,1.5,-6),Vector3(0,1.5,0))
 	checks["restored"]=float(rig.foliage[0]["coverage"])>.99
+	# Soft trunk in the sightline must keep the full boom; solid world collision remains.
+	var trunk:=obstacle(world,Vector3(0,2.0,2.4),Vector3(.46,4,.46))
+	var prop:=leaf(world,Vector3(0,2.0,2.4))
+	rig.register_prop(prop,"tree_oak");rig.register_tree_body(trunk,prop)
+	rig.eye_initialized=false;rig.distance=-1;rig.view_initialized=false;rig.yaw=0;rig.pitch=.10
+	await physics_frame;await physics_frame
+	for i:int in range(35):rig.update(1.0/60.0,false);await physics_frame
+	checks["soft_trunk_no_zoom"]=rig.distance>7.2 and camera.position.distance_to(player.position)>6.9 and rig.tree_los_samples>0 and rig.unsafe_samples==0
+	checks["trunk_still_solid"]=trunk.collision_layer==2 and not rig.clear_lens(trunk.position)
+	checks["whole_tree_fades"]=float(rig.foliage[-1]["coverage"])<.2
+	# A trunk exactly at the nominal lens position should cause a side detour, not a stuck lens.
+	trunk.position=Vector3(0,2.15,7.4)
+	await physics_frame;await physics_frame
+	var detours_before:=rig.lens_detours
+	for i:int in range(30):rig.update(1.0/60.0,false);await physics_frame
+	checks["trunk_at_lens_detour"]=rig.lens_detours>detours_before and rig.clear_lens(camera.global_position) and camera.position.distance_to(player.position)>6.9
+	# Medium shoulder framing, using a real Camera3D projection.
+	rig.yaw=PI;rig.pitch=.35;player.state="bow_aim"
+	for i:int in range(80):rig.update(1.0/60.0,true);await physics_frame
+	checks["aim_medium_shot"]=rig.composition_samples>30 and rig.composition_bad==0 and rig.min_aim_distance>3.3
 	var ok:bool=true
 	for key:String in checks:
 		ok=ok and bool(checks[key]);print("CAMERA_GATE ",key," ",checks[key])

@@ -209,20 +209,21 @@ func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 	var offset:=radial*cos(view_pitch)+Vector3.UP*sin(view_pitch)
 	var wet:bool=actor.get("state") in ["swim","shore_exit","wade"]
 	var desired:float=lerpf(5.9 if wet else 7.4,AIM_DISTANCE,aim_blend)
-	var wanted:=focus+offset*desired
+	var cast_length:float=maxf(desired,distance)
+	var wanted:=focus+offset*cast_length
 	# Hard terrain/rocks keep a full-volume constraint; registered vegetation is
 	# visibility-only on this radial query, but remains solid to player/arrows.
 	var safe_len:=safe_distance(anchor,wanted)
 	var safe_ratio:float=clampf(safe_len/maxf(.001,anchor.distance_to(wanted)),0,1)
-	var safe:float=desired*safe_ratio
+	var safe:float=minf(desired,cast_length*safe_ratio)
 	if distance<0:distance=safe
 	if safe<desired-.025:recovery=.15
 	else:recovery=maxf(0,recovery-delta)
 	if safe<distance:
 		# Hard obstruction snaps inward for safety; ordinary aim zoom is damped.
-		distance=safe if safe_ratio<.999 else lerpf(distance,safe,1.0-exp(-delta*10.0))
+		distance=minf(lerpf(distance,safe,1.0-exp(-delta*10.0)),cast_length*safe_ratio)
 	elif recovery<=0:distance=lerpf(distance,safe,1.0-exp(-delta*5.0))
-	if safe_ratio<.999:distance=minf(distance,safe)
+	if safe_ratio<.999:distance=minf(distance,cast_length*safe_ratio)
 	var base:=anchor+(focus-anchor)*safe_ratio+offset*maxf(.04,distance)
 	var candidate:=solve_lens(delta,base,side,anchor)
 	var space:=get_world_3d().direct_space_state
