@@ -48,7 +48,7 @@ func sample() -> void:
 	var clearance := 7.4
 	for i in range(-8,9):
 		var motion := direction.rotated(Vector3.UP,i*.09)*7.4
-		var result := scene.get_world_3d().direct_space_state.cast_motion(rig.query(anchor,motion,true))
+		var result: PackedFloat32Array = scene.get_world_3d().direct_space_state.cast_motion(rig.query(anchor,motion,true))
 		clearance = minf(clearance,result[0]*7.4)
 	var row := [tick,Time.get_ticks_msec(),actor.x,actor.z,rig.view_yaw,rig.view_pitch,eye.x,eye.y,eye.z,anchor.distance_to(eye),rig.distance,step,int(not hit.is_empty() and not tree_hit),int(tree_hit),int(pear),int(opaque),int(not rig.clear_lens(eye)),rig.hard_transit_blocks,rig.blocked_samples,rig.fade_samples,clearance,int(scene.hero.is_on_floor())]
 	stream.store_csv_line(PackedStringArray(row))
