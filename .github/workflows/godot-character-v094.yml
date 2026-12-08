@@ -1,0 +1,30 @@
+name: River V094 character binding
+on:
+  push:
+    branches: ['experiment/river-v094-animation']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  semantic-binding:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download official Godot
+        run: |
+          curl -fL --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable/Godot_v4.5.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          echo "GODOT_BIN=$RUNNER_TEMP/Godot_v4.5.2-stable_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Execute actual engine semantic binding unit test
+        run: |
+          set -euo pipefail
+          mkdir -p river_lab/reports
+          "$GODOT_BIN" --headless --path river_lab --script res://tests/semantic_animation_v094_tests.gd 2>&1 | tee river_lab/reports/semantic-v094.log
+          grep -q 'V094_SEMANTIC_BINDING PASS' river_lab/reports/semantic-v094.log
+          ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' river_lab/reports/semantic-v094.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v094-semantic-binding
+          path: river_lab/reports/
