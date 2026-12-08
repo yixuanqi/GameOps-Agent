@@ -14,7 +14,7 @@ jobs:
       - name: Prepare runtime and capture tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xdotool ffmpeg pulseaudio
+          sudo apt-get install -y xvfb xdotool ffmpeg pulseaudio imagemagick
           base=https://github.com/godotengine/godot-builds/releases/download/4.5.2-stable
           curl -fL --retry 2 "$base/Godot_v4.5.2-stable_linux.x86_64.zip" -o /tmp/engine.zip
           unzip -q /tmp/engine.zip -d /tmp
@@ -36,6 +36,22 @@ jobs:
         with:
           name: Riverbend-Windows
           path: /tmp/Riverbend/
+      - name: Capture previous geometry from matched spawn camera
+        run: |
+          git fetch --depth=1 origin 501b0af510ae4e3fc15dd133b43b34a3e26902f6
+          cp -a river_lab "$RUNNER_TEMP/mill-before"
+          git show FETCH_HEAD:river_lab/scripts/river_mill_walk.gd > "$RUNNER_TEMP/mill-before/scripts/river_mill_walk.gd"
+          sed -i '/orbit_camera.yaw=-PI/a\	orbit_camera.pitch = .32' "$RUNNER_TEMP/mill-before/scripts/river_mill_walk.gd"
+          sed -i 's/lerpf(47.0,AIM_FOV/lerpf(60.0,AIM_FOV/' "$RUNNER_TEMP/mill-before/scripts/third_person_camera_rig.gd"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 800x450x24' bash -ec '
+            "$GODOT_BIN" --path "$RUNNER_TEMP/mill-before" --resolution 800x450 --position 0,0 -- --mill-trace > /tmp/before.log 2>&1 &
+            pid=$!
+            trap "kill $pid || true" EXIT
+            for i in {1..120}; do grep -q MILL_TRACE /tmp/before.log && break; sleep .5; done
+            grep -q MILL_TRACE /tmp/before.log
+            sleep .7
+            import -window root river_lab/reports/mill-before.png
+          '
       - name: Record game window and its audio monitor
         run: |
           pulseaudio --start
@@ -57,6 +73,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 6
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: Riverbend-Windows
@@ -71,3 +88,12 @@ jobs:
           if (-not $run.WaitForExit(90000)) { $run.Kill(); throw 'Windows startup timed out' }
           Get-Content $log
           if ($run.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'MILL_WALK_READY manual=true') -or (Select-String -Path $log -Pattern 'ERROR:|SCRIPT ERROR|Failed loading resource')) { throw 'Packaged scene failed startup' }
+
+      - name: Exercise fresh no-argument window and restart with keyboard
+        shell: pwsh
+        run: ./river_lab/tools/test_mill_windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Riverbend-Windows-input
+          path: mill-windows-input.log

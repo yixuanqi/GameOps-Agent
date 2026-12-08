@@ -49,6 +49,8 @@ with log.open("w") as stream:
             assert game.poll() is None
             time.sleep(.1)
         assert trace()
+        time.sleep(.7)
+        subprocess.run(["import","-window","root",str(out/"mill-after.png")], check=True)
         key("key","e")
         time.sleep(.4)
         assert not trace()[3]

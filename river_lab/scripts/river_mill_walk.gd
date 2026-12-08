@@ -8,6 +8,10 @@ const HANDLE:=Vector2(8.0,5.25)
 const DECK:=0.80
 const CHANNEL := Vector2(-9.0, 9.0)
 var channel_repaired := false
+var channel_bed: Array[MeshInstance3D] = []
+var pond_frog: Node3D
+var frog_clips: AnimationPlayer
+var departure_logged := false
 var pool: MeshInstance3D
 var channel_plank: MeshInstance3D
 var music_enabled := true
@@ -115,18 +119,18 @@ func _ready()->void:
 	super._ready()
 	if not scene_ok:return
 	make_bridge();make_mill()
-	var bank := surface_y(CHANNEL.x, CHANNEL.y)
-	pool = box(self, Vector3(1.2, .08, 1.6), Vector3(CHANNEL.x-1.0, bank+.04, CHANNEL.y), "#997551")
-	channel_plank = box(self, Vector3(.16, .50, .52), Vector3(CHANNEL.x-.5, bank+.24, CHANNEL.y), "#a2754e")
+	make_landings()
+	make_pond()
 	setup_sound()
 	orbit_camera.yaw=-PI*.50
+	orbit_camera.pitch = .32
 	battle_hud.hide()
 	action_hint=Label.new();action_hint.position=Vector2(26,101)
 	action_hint.add_theme_color_override("font_shadow_color",Color("#343a29"))
 	action_hint.add_theme_constant_override("shadow_offset_x",2)
 	action_hint.add_theme_constant_override("shadow_offset_y",2)
 	manual_hint.get_parent().add_child(action_hint)
-	print("MILL_WALK_READY manual=",not auto_mode)
+	print("MILL_WALK_READY manual=",not auto_mode," spawn=", hero.position)
 
 func open_mill_gate()->bool:
 	if mill_running or hero.state!="land" or Vector2(hero.position.x,hero.position.z).distance_to(HANDLE)>1.7:
@@ -153,6 +157,12 @@ func _unhandled_input(event:InputEvent)->void:
 		if event.physical_keycode==KEY_E:
 			if not channel_repaired and hero.state == "land" and Vector2(hero.position.x, hero.position.z).distance_to(CHANNEL) < 1.55:
 				channel_repaired = true
+				for segment in channel_bed:
+					segment.material_override = mat(Color("#489b9c"))
+				var drink := Vector3(pool.position.x, pool.position.y + .5, pool.position.z)
+				var hop := create_tween()
+				hop.tween_property(pond_frog, "position", (pond_frog.position + drink) * .5 + Vector3.UP * .45, .25)
+				hop.tween_property(pond_frog, "position", drink, .25)
 				pool.material_override = mat(Color("#52a49a"))
 				channel_plank.rotation.z = PI * .45
 				return
@@ -178,6 +188,10 @@ func _physics_process(delta:float)->void:
 	super._physics_process(delta)
 	if not scene_ok:return
 	update_mill(delta)
+	if not departure_logged and Vector2(hero.position.x, hero.position.z).distance_to(Vector2(-9.1, 5.3)) > 1.0:
+		departure_logged = true
+		print("MILL_MANUAL_DEPART ", hero.position)
+
 	if "--mill-trace" in OS.get_cmdline_user_args() and Engine.get_physics_frames() % 5 == 0:
 		print("MILL_TRACE ", hero.position.x, " ", hero.position.z, " ", hero.state, " ", mill_running, " ", channel_repaired, " ", orbit_camera.view_yaw)
 	manual_hint.text="Riverbend  /  WASD move  /  R restart"
@@ -228,3 +242,38 @@ func _exit_tree() -> void:
 		voice.stop()
 		voice.stream = null
 	sound_players.clear()
+
+func update_camera(delta: float) -> void:
+	super.update_camera(delta)
+	if is_instance_valid(orbit_camera) and is_instance_valid(orbit_camera.camera):
+		orbit_camera.camera.fov = lerpf(60.0, 49.0, orbit_camera.aim_blend)
+
+func make_landings() -> void:
+	for bank_sign: float in [-1.0, 1.0]:
+		for step in range(4):
+			var x := 5.9 * bank_sign + .64*bank_sign*step
+			for edge: float in [-1.0, 1.0]:
+				var z := WET_Z + edge * (.73 + .14 * step)
+				var path_stone := box(self, Vector3(.58,.13,.42), Vector3(x,surface_y(x,z)+.055,z), "#82918f" if step < 2 else "#d7c6a0")
+				path_stone.rotation.y = bank_sign * edge * .22
+				path_stone.rotation.z = atan((surface_y(x+.2,z)-surface_y(x-.2,z))/.4)
+
+func make_pond() -> void:
+	var pond := Vector2(-7.70, 8.85)
+	var bank := surface_y(pond.x, pond.y)
+	pool = box(self, Vector3(2.00,.09,1.75), Vector3(pond.x,bank+.07,pond.y), "#98704c")
+	for i in range(10):
+		var point := Vector2(-5.45,7.80).lerp(pond, float(i)/10)
+		var segment := box(self, Vector3(.43,.08,.35), Vector3(point.x,surface_y(point.x,point.y)+.07,point.y), "#9b7957")
+		channel_bed.append(segment)
+	channel_plank = box(self, Vector3(.18,.55,.85), Vector3(-8.50,bank+.26,8.65), "#ac794d")
+	# Reuse the existing source-rig fitting and palette, retaining only the noncombat visual.
+	var fitted := preload("res://scripts/imported_enemy.gd").new()
+	add_child(fitted)
+	fitted.setup("frog","pond_frog",Vector3(-7.6, surface_y(-7.6,10.15)+.49, 10.15))
+	pond_frog = fitted.visual
+	pond_frog.reparent(self, true)
+	frog_clips = fitted.clips
+	frog_clips.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+	frog_clips.play("Enemy_Idle")
+	fitted.queue_free()
