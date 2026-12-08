@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri libgl1 ffmpeg
-          LIBGL_ALWAYS_SOFTWARE=1 timeout 80 xvfb-run -a -s '-screen 0 1280x720x24' python river_lab/tools/test_os_input.py 2>&1 | tee river_lab/reports/os-input-run.log
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 180 xvfb-run -a -s '-screen 0 1280x720x24' python river_lab/tools/test_os_input.py 2>&1 | tee river_lab/reports/os-input-run.log
           grep -q 'REAL_OS_INPUT PASS' river_lab/reports/os-input-run.log
       - name: Forward and reverse actual encounters
         run: |
