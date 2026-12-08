@@ -70,6 +70,11 @@ def walk(x_goal,z_goal, tolerance=.27):
     finally: keys(set())
 
 def turn(goal):
+    # Begin the drag with room for the requested arc in window coordinates.
+    error=math.remainder(goal-float(last()[2]),math.tau)
+    xt.XTestFakeMotionEvent(display,0,900 if error>0 else 60,270,0)
+    x.XSync(display,0)
+    time.sleep(.3)
     xt.XTestFakeButtonEvent(display,1,1,0)
     x.XSync(display,0)
     try:
