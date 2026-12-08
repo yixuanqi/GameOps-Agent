@@ -92,7 +92,12 @@ func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->
 		var center:=encounter_point(i)
 		if Vector2(x,z).distance_to(center)<4.2+height*.40:
 			rejected+=1;return
+	var before:=get_child_count()
 	super.place(role,x,z,height,angle,variation)
+	if role.begins_with("tree") and get_child_count()==before+2:
+		var tree:=get_child(before) as Node3D
+		var collider:=get_child(before+1) as StaticBody3D
+		if tree!=null and collider!=null:orbit_camera.register_tree_body(collider,tree)
 func land_color(x:float,z:float)->Color:
 	var col:=super.land_color(x,z)
 	for i in range(2):
@@ -430,6 +435,7 @@ func finish_input_smoke()->void:
 	checks["arrow_nock_and_rest"]=a["nock_samples"]>5 and a["max_nock_error_m"]<.01 and a["max_rest_error_m"]<.02
 	checks["release_direction"]=a["max_release_angle_deg"]<15.0 and hero.aim_alignment_samples>5
 	checks["camera_safe"]=orbit_camera.unsafe_samples==0 and orbit_camera.hard_samples>5
+	checks["aim_composition"]=orbit_camera.composition_samples>=30 and orbit_camera.composition_bad==0 and orbit_camera.min_aim_distance>3.2
 	checks["aim_orbit_facing"]=hero.view_facing_samples>=60 and hero.view_facing_bad==0 and hero.view_arrow_backwards==0 and hero.view_target_min_m>1.0 and hero.view_aim_yaw_bins.size()>=7 and aim_motion_pixels>=1900.0
 	var ok:bool=true
 	for name:String in checks:ok=ok and bool(checks[name])
