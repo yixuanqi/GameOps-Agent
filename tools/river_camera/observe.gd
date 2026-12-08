@@ -19,7 +19,7 @@ func start() -> void:
 				if mesh.mesh is SphereMesh and mesh.scale.x>1:
 					crowns.append(mesh)
 	stream=FileAccess.open(OS.get_environment("CAMERA_CSV"),FileAccess.WRITE)
-	stream.store_line("tick,time,x,z,yaw,pitch,eye_x,eye_y,eye_z,dist,boom,step,hard_los,trunk_los,pear_los,opaque_pear,lens_overlap,transit_blocks,blocked,fade")
+	stream.store_line("tick,time,x,z,yaw,pitch,eye_x,eye_y,eye_z,dist,boom,step,hard_los,trunk_los,pear_los,opaque_pear,lens_overlap,transit_blocks,blocked,fade,clearance,grounded")
 	physics_frame.connect(sample)
 
 func sample() -> void:
@@ -44,7 +44,13 @@ func sample() -> void:
 			if not material is ShaderMaterial or float(material.get_shader_parameter("coverage"))>.20:
 				opaque=true
 	var step := 0. if previous==Vector3.INF else eye.distance_to(previous)
-	var row := [tick,Time.get_ticks_msec(),actor.x,actor.z,rig.view_yaw,rig.view_pitch,eye.x,eye.y,eye.z,anchor.distance_to(eye),rig.distance,step,int(not hit.is_empty() and not tree_hit),int(tree_hit),int(pear),int(opaque),int(not rig.clear_lens(eye)),rig.hard_transit_blocks,rig.blocked_samples,rig.fade_samples]
+	var direction := Vector3(sin(rig.view_yaw)*cos(rig.view_pitch),sin(rig.view_pitch),cos(rig.view_yaw)*cos(rig.view_pitch))
+	var clearance := 7.4
+	for i in range(-8,9):
+		var motion := direction.rotated(Vector3.UP,i*.09)*7.4
+		var result := scene.get_world_3d().direct_space_state.cast_motion(rig.query(anchor,motion,true))
+		clearance = minf(clearance,result[0]*7.4)
+	var row := [tick,Time.get_ticks_msec(),actor.x,actor.z,rig.view_yaw,rig.view_pitch,eye.x,eye.y,eye.z,anchor.distance_to(eye),rig.distance,step,int(not hit.is_empty() and not tree_hit),int(tree_hit),int(pear),int(opaque),int(not rig.clear_lens(eye)),rig.hard_transit_blocks,rig.blocked_samples,rig.fade_samples,clearance,int(scene.hero.is_on_floor())]
 	stream.store_csv_line(PackedStringArray(row))
 	stream.flush()
 	previous=eye

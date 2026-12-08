@@ -69,6 +69,21 @@ def segment(site,repeat):
                       overlap=sum(int(r["lens_overlap"]) for r in data),max_step=max(float(r["step"]) for r in data),
                       min_distance=min(float(r["dist"]) for r in data),end_distance=float(data[-1]["dist"]),
                       transit_blocks=int(data[-1]["transit_blocks"])-int(data[0]["transit_blocks"]))
+            if site == "rock" and repeat == 1:
+                # Leave the rock down the same bank with no further mouse events.
+                game.walk(1,26.5,"dry")
+                time.sleep(2)
+                with csvpath.open() as src:
+                    exit_rows = [r for r in csv.DictReader(src) if int(r["tick"]) >= end]
+                assert max(abs(float(r["yaw"])-float(exit_rows[0]["yaw"])) for r in exit_rows) < .001
+                assert all(int(r["hard_los"]) == 0 and int(r["lens_overlap"]) == 0 for r in exit_rows)
+                assert float(exit_rows[0]["dist"]) < 2 and float(exit_rows[-1]["clearance"]) > 7.39
+                assert int(exit_rows[-1]["grounded"]) and float(exit_rows[-1]["dist"]) > 7.35
+                clear_idx = 1 + max((i for i,r in enumerate(exit_rows) if float(r["clearance"]) < 7.39), default=-1)
+                clear = exit_rows[clear_idx]
+                recovered = next(r for r in exit_rows[clear_idx:] if float(r["dist"]) > 7.35)
+                stat["walk_clear"] = {k: {f: row[f] for f in ("tick","time","x","z","dist","yaw","clearance")}
+                                      for k,row in (("start",exit_rows[0]),("open",clear),("recovered",recovered),("rest",exit_rows[-1]))}
             print(json.dumps(stat),flush=True)
             (out/(name+".json")).write_text(json.dumps(stat,indent=2))
         finally:
