@@ -10,3 +10,7 @@ Independent experimental scene. Preserve existing mountain valley lab. Not a pro
 
 ## V0.3 mandatory quality contract (supersedes the prior faceted water convention)
 Read `QUALITY_CONTRACT.md` before touching maps, animation or water. Lowpoly environment + hand-painted continuous water only. Keep terrain/collider/water depth in one provider, use explicit wade transition and actual support. No visual approval based on functional PASS. Inspect exact equipped geometry, full 60Hz clip scan and live trace; severe proxy alerts prevent motion admission. Capture all 15 action phases, compare original evidence, and require human review. See contract for additional route cases and extension boundaries.
+
+
+## V0.5 battle and living river extension
+The user approved V0.4 visually at 36e6578; preserve `scenes/river.tscn` as original regression scene. New candidate `scenes/river_battle.tscn` reuses the verified actor and water profile through one factory seam. Read `BATTLE_CONTRACT.md` before modifying combat or aquatic life. Actual HP can change only through active animation range/facing/LOS and actual blade-to-body proxy contact; no pre-timed damage/death. Both enemies must land real hits, defeat order must bracket actual river crossing. Fish and foam must move and remain in the physical water domain; original lowpoly geometry and painted water continue the established visual language. Visual approval of V0.4 is not automatic approval of V0.5. Keep both independent CI workflows and Windows builds.
