@@ -23,6 +23,15 @@ public class RiverInput {
    if(!ClientToScreen(h,ref point) || !SetCursorPos(point.X,point.Y))
      throw new Exception("Could not position the desktop pointer inside the game");
  }
+ [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left,Top,Right,Bottom; }
+ [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd,out Rect rect);
+ public static void ChooseRestart(IntPtr hwnd) {
+   // The middle of the client is inside the middle button of the centered pause panel.
+   Rect r;
+   if (!GetClientRect(hwnd,out r)) throw new Exception("Cannot read game client bounds");
+   var p=new Point { X=(r.Left+r.Right)/2, Y=(r.Top+r.Bottom)/2 };
+   if (!ClientToScreen(hwnd,ref p) || !SetCursorPos(p.X,p.Y)) throw new Exception("Cannot select Restart");
+ }
  public delegate bool EachWindow(IntPtr hwnd,IntPtr data);
  [DllImport("user32.dll")] static extern bool EnumWindows(EachWindow cb,IntPtr data);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
@@ -103,10 +112,16 @@ function Walk-ForSample([double]$gx,[double]$gz,$state) {
   throw "Mill approach stalled at $($state.actor.position) heading to $gx,$gz"
 }
 function Restart-FromPanel {
+  $opened=[regex]::Matches((Read-Log),'PAUSE_OPEN').Count
+  $restarted=[regex]::Matches((Read-Log),'PAUSE_RESTART').Count
   Press 27 1 80
-  Start-Sleep -Milliseconds 400
-  Press 9 15 80
-  Press 13 28 80
+  Wait-Log 'PAUSE_OPEN' ($opened+1)
+  [RiverInput]::ChooseRestart($gameWindow)
+  Start-Sleep -Milliseconds 240
+  [RiverInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 160
+  [RiverInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+  Wait-Log 'PAUSE_RESTART' ($restarted+1)
 }
 try {
   $spawn='MILL_WALK_READY manual=true spawn=\(-9\.1, [0-9.]+, 5\.3\)'
