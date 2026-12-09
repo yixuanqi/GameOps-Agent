@@ -11,7 +11,7 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new"], required=True)
+parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new", "bridge_round_trip"], required=True)
 parser.add_argument("--project", type=Path)
 parser.add_argument("--pack", type=Path)
 parser.add_argument("--out", type=Path, required=True)
@@ -108,7 +108,22 @@ try:
     assert abs(float(last()[3])+9.1)<.1
     xt.XTestFakeMotionEvent(display,0,480,270,0);x.XSync(display,0)
     record=subprocess.Popen(["ffmpeg","-nostdin","-y","-v","error","-f","x11grab","-video_size","960x540","-framerate","20","-i",env["DISPLAY"],"-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p",str(out/"route.mp4")])
-    if args.mode=="trees":
+    if args.mode=="bridge_round_trip":
+        walk(-9.3,12.0)
+        turn(-math.pi/2)
+        first=int(last()[0])
+        walk(8.3,12.0)
+        east=int(last()[0])
+        walk(-8.6,12.0)
+        end=int(last()[0])
+        crossings={}
+        for name,start,finish in [("eastbound",first,east),("westbound",east,end)]:
+            route=[r for r in rows() if start<=int(r[0])<=finish]
+            assert all(r[1]=="land" and abs(float(r[4])-12)<.65 for r in route)
+            assert all(any(abs(float(r[3])-x)<.07 for r in route) for x in [-7,-6.85,0,6.50,6.70,6.90,7])
+            crossings[name]={"frames":len(route),"start_x":route[0][3],"end_x":route[-1][3]}
+        (out/"crossings.json").write_text(json.dumps(crossings,indent=2))
+    elif args.mode=="trees":
         tx,tz=map(float,last()[7:9])
         walk(-10.7,-9)
         turn(.1)

@@ -94,6 +94,40 @@ jobs:
         with:
           name: Mill-wall-sections
           path: river_lab/reports/seam
+      - name: Check both bridge ends against the frozen geometry and walk across twice
+        run: |
+          set -euo pipefail
+          frozen=e09d07963a8288567d69c9fdaaba237588f87a9d
+          git fetch --depth=1 origin "$frozen"
+          old="$RUNNER_TEMP/bridge-baseline"
+          git worktree add --detach "$old" "$frozen"
+          old="$old/river_lab"
+          cp -a river_lab/assets/. "$old/assets/"
+          sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          "$GODOT_BIN" --headless --path "$old" --editor --import
+          out="$RUNNER_TEMP/bridge-end"
+          mkdir -p "$out"
+          printf '%s\n' "$frozen" "$GITHUB_SHA" > "$out/revisions.txt"
+          probe="$PWD/river_lab/tests/bridge_end_sections.gd"
+          for version in before after; do
+            if [[ $version = before ]]; then args=(--path "$old"); else args=(--main-pack /tmp/Riverbend/Riverbend.pck); fi
+            status=0
+            BRIDGE_SIDE_PNG="$out/$version.png" LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a "$GODOT_BIN" "${args[@]}" --resolution 960x540 --script "$probe" > "$out/$version.log" 2>&1 || status=$?
+            tail -15 "$out/$version.log"
+            if [[ $version = before ]]; then
+              test "$status" = 1
+              grep -F 'BRIDGE_SECTIONS missing=6 exposed=6 other=0' "$out/$version.log"
+            else
+              test "$status" = 0
+              grep -F 'BRIDGE_SECTIONS missing=0 exposed=0 other=0' "$out/$version.log"
+            fi
+          done
+          xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode bridge_round_trip --pack /tmp/Riverbend/Riverbend.pck --out "$out/walk"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Bridge-end-sections-and-walk
+          path: ${{ runner.temp }}/bridge-end
       - name: Capture previous geometry from matched spawn camera
         run: |
           git fetch --depth=1 origin f3026837df69f0dce636191d9cba00e31de10ced

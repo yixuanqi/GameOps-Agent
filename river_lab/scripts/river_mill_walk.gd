@@ -2,6 +2,9 @@ extends "res://scripts/river_playable.gd"
 ## Independent walking slice. Existing playable scene, combat fixtures, terrain, and water are preserved.
 const MillHero=preload("res://scripts/mill_walk_hero.gd")
 const BRIDGE_Z:float=12.0
+const BRIDGE_BOARD_COUNT:=40
+const BRIDGE_BOARD_PITCH:=.35
+const BRIDGE_LENGTH:=BRIDGE_BOARD_COUNT*BRIDGE_BOARD_PITCH
 const WET_Z:float=5.3
 const MILL:=Vector2(8.35,2.35)
 const HANDLE:=Vector2(8.0,5.25)
@@ -81,10 +84,11 @@ func solid_box(size:Vector3,pos:Vector3,layer:int=1)->StaticBody3D:
 	return body
 
 func make_bridge()->void:
-	var platform:=solid_box(Vector3(14.0,.18,2.0),Vector3(0,DECK-.09,BRIDGE_Z))
+	var platform:=solid_box(Vector3(BRIDGE_LENGTH,.18,2.0),Vector3(0,DECK-.09,BRIDGE_Z))
 	platform.name="MillBridgeDeck";platform.set_meta("mill_dry_deck",true)
-	for i:int in range(39):
-		box(self,Vector3(.35,.18,2.05),Vector3(-6.825+.35*i,DECK-.09,BRIDGE_Z),"#ac7950" if i%3 else "#c09262")
+	for i:int in range(BRIDGE_BOARD_COUNT):
+		var centre:float=-BRIDGE_LENGTH*.5+(i+.5)*BRIDGE_BOARD_PITCH
+		box(self,Vector3(BRIDGE_BOARD_PITCH,.18,2.05),Vector3(centre,DECK-.09,BRIDGE_Z),"#ac7950" if i%3 else "#c09262")
 	for side:float in [-1.0,1.0]:
 		var rail_z:=BRIDGE_Z+side*1.0
 		solid_box(Vector3(12.9,.53,.11),Vector3(0,DECK+.25,rail_z),2)
