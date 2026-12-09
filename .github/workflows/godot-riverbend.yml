@@ -32,6 +32,7 @@ jobs:
           python river_lab/tools/acquire_assets.py
           python river_lab/tools/acquire_pond_resident.py
           python river_lab/tools/acquire_mill_neighbor.py
+          sed -i "/^\[application\]/a config/river_revision=\"$GITHUB_SHA\"" river_lab/project.godot
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' river_lab/project.godot
           sed -i '/^\[rendering\]/a gl_compatibility/driver.windows="opengl3_angle"' river_lab/project.godot
           printf '\n[debug]\nfile_logging/enable_file_logging.pc=true\n' >> river_lab/project.godot
@@ -253,6 +254,11 @@ jobs:
         with:
           name: Riverbend-Windows-input
           path: mill-windows-input.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Problem-frame-Windows
+          path: issue-frame-example/
+          if-no-files-found: error
   camera-review:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -276,6 +282,7 @@ jobs:
           python river_lab/tools/acquire_assets.py
           python river_lab/tools/acquire_pond_resident.py
           python river_lab/tools/acquire_mill_neighbor.py
+          sed -i "/^\[application\]/a config/river_revision=\"$GITHUB_SHA\"" river_lab/project.godot
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' river_lab/project.godot
           "$GODOT_BIN" --headless --path river_lab --editor --import
       - name: Reproduce the frozen mill corner and verify the candidate exit in X11

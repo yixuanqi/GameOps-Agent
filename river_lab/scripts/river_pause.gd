@@ -30,6 +30,9 @@ func _ready() -> void:
 	resume_button = add_choice(choices, "Continue", resume)
 	add_choice(choices, "Restart this playthrough", restart)
 	add_choice(choices, "Quit game", get_tree().quit)
+	var tip := Label.new()
+	tip.text = "F7 in game: save problem frame"
+	choices.add_child(tip)
 	shade.hide()
 
 func add_choice(parent: Control, caption: String, action: Callable) -> Button:

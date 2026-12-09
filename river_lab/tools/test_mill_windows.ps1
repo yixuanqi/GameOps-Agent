@@ -63,6 +63,45 @@ function Press([byte]$vk,[byte]$scan,[int]$ms) {
   Start-Sleep -Milliseconds $ms
   [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]$vk,[IntPtr](-1073741823 + ([int]$scan -shl 16))) | Out-Null
 }
+function Capture-ProblemFrame {
+  $root = Join-Path $profileDir 'problem-frames'
+  $before = @(Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | ForEach-Object Name)
+  Press 118 65 110
+  for ($i=0;$i -lt 100;$i++) {
+    $dir = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[a-f0-9]{24}$' -and $_.Name -notin $before } | Select-Object -First 1
+    if ($dir) { break }
+    Start-Sleep -Milliseconds 100
+  }
+  if (!$dir) { throw 'F7 did not publish a frame pair' }
+  $id = $dir.Name
+  $state = Get-Content (Join-Path $dir.FullName "$id.json") -Raw | ConvertFrom-Json
+  if ($state.id -ne $id -or $state.build_sha -ne $env:GITHUB_SHA -or $state.scene -ne 'res://scenes/flour_morning.tscn' -or $state.process_frame -lt 1) { throw 'Incorrect frame identity' }
+  $im = [System.Drawing.Bitmap]::new((Join-Path $dir.FullName "$id.png"))
+  try {
+    if ($im.Width -ne $state.image_size[0] -or $im.Height -ne $state.image_size[1] -or $im.Width -lt 320) { throw 'PNG readback mismatch' }
+    $sum=0.
+    for ($j=0;$j -lt 3;$j++) { $sum += [math]::Pow(($state.camera.position[$j] - $state.actor.position[$j]),2) }
+    if ([math]::Abs([math]::Sqrt($sum)-$state.camera.distance_to_actor_origin_m) -gt .001) { throw 'Camera and actor distance mismatch' }
+  } finally { $im.Dispose() }
+  return $state
+}
+function Walk-ForSample([double]$gx,[double]$gz,$state) {
+  for ($step=0;$step -lt 48;$step++) {
+    $dx=$gx-$state.actor.position[0]; $dz=$gz-$state.actor.position[2]
+    if ([math]::Sqrt($dx*$dx+$dz*$dz) -lt .29) { return $state }
+    if ([math]::Abs($dx) -gt [math]::Abs($dz)) {
+      $gap=[math]::Abs($dx)
+      if ($dx -gt 0) {$vk=87;$scan=17} else {$vk=83;$scan=31}
+    } else {
+      $gap=[math]::Abs($dz)
+      if ($dz -gt 0) {$vk=68;$scan=32} else {$vk=65;$scan=30}
+    }
+    Press $vk $scan ([int][math]::Clamp($gap*170,65,650))
+    Start-Sleep -Milliseconds 130
+    $state=Capture-ProblemFrame
+  }
+  throw "Mill approach stalled at $($state.actor.position) heading to $gx,$gz"
+}
 function Restart-FromPanel {
   Press 27 1 80
   Start-Sleep -Milliseconds 400
@@ -113,6 +152,28 @@ try {
   Restart-FromPanel
   Wait-Log $spawn 3
   Wait-Log 'MILL_WINDOW_SETTLED' 3
+  Add-Type -AssemblyName System.Drawing
+  if (Test-Path (Join-Path $profileDir 'problem-frames')) { throw 'Unexpected automatic issue frame' }
+  $state=Capture-ProblemFrame
+  foreach ($point in @(@(8,5.3),@(6.65,4.7),@(6.1,4.25),@(6.15,3.25),@(6.12,1.3),@(6.35,.3),@(7.54,.25))) {
+    $state=Walk-ForSample $point[0] $point[1] $state
+  }
+  for ($i=0;$i -lt 20;$i++) {
+    $err=[math]::IEEERemainder(.815-$state.camera.input_yaw_rad,2*[math]::PI)
+    if ([math]::Abs($err) -lt .10) { break }
+    [RiverInput]::PlaceCursor($gameWindow)
+    [RiverInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+    [RiverInput]::mouse_event(1,[int][math]::Clamp(-$err/.005,-80,80),0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 180
+    [RiverInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 350
+    $state=Capture-ProblemFrame
+  }
+  if ([math]::Abs(.815-$state.camera.input_yaw_rad) -gt .12) { throw 'Native mill orbit missing' }
+  if ($state.camera.aim_mode -or $state.mill_running -or $state.channel_repaired) { throw 'Unexpected gameplay state in issue frame' }
+  $id=$state.id
+  Copy-Item (Join-Path $profileDir "problem-frames/$id") issue-frame-example -Recurse
   Press 27 1 80
   Wait-Log 'PAUSE_OPEN' 4
   Press 9 15 80
