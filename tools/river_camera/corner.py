@@ -129,10 +129,13 @@ try:
         time.sleep(.8)
         corner=last()
         (out/"inspect").touch()
+        transition=args.mode.startswith("transition_")
+        signal_file=out/("corner.png" if transition else "visible.txt")
         for _ in range(200):
-            if (out/"visible.txt").exists() and (out/"visible.txt").stat().st_size: break
+            if signal_file.exists() and signal_file.stat().st_size: break
             time.sleep(.05)
-        visible=int((out/"visible.txt").read_text())
+        assert signal_file.stat().st_size>0
+        visible=None if transition else int(signal_file.read_text())
         walk(9,-3)
         walk(11.2,-4.6)
         time.sleep(2)
@@ -147,12 +150,12 @@ try:
         if args.mode=="baseline":
             assert visible<3 and float(corner[6])>.8, "frozen failure did not reproduce"
         elif args.mode in ["candidate","transition_new"]:
-            assert visible>=3 and float(corner[6])<.7,"next step obscured"
+            assert (transition or visible>=3) and float(corner[6])<.7,"next step obscured"
             assert result["near_hits"]==0 and max_step<1.5 and result["max_turn_deg"]<30,"hard crossing or abrupt movement"
         if args.mode.startswith("transition_"):
             with (out/"continuity.csv").open() as f:
                 frames=list(csv.DictReader(f))
-            bad=[r for r in frames if int(r["hero_pixels"])<5 or int(r["local_ground_points"])<2]
+            bad=[r for r in frames if int(r["hero_pixels"])<20 or int(r["ground_pixels"])<20 or int(r["ground_block"])==0 or int(r["chest_reference"])==0]
             summary=dict(frames=len(frames),bad=len(bad),first=bad[:1],last=bad[-1:])
             print("CONTINUITY",summary,flush=True)
             (out/"continuity.json").write_text(json.dumps(summary,indent=2))
@@ -160,7 +163,8 @@ try:
             if args.mode=="transition_new":
                 path=[r for r in rows() if float(r[3])>=5.5]
                 assert all(int(r[9])==0 and int(r[10])==0 for r in path),"approach crosses hard geometry"
-            assert (len(bad)>0 if args.mode=="transition_old" else len(bad)==0),summary
+            corner_fail=[r for r in bad if math.hypot(float(r["x"])-7.54,float(r["z"])-.25)<.28]
+            assert (len(corner_fail)>0 if args.mode=="transition_old" else len(bad)==0),summary
     assert "SCRIPT ERROR" not in (out/"game.log").read_text()
 finally:
     keys(set())

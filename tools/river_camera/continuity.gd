@@ -7,7 +7,7 @@ var vp: SubViewport
 var view: Camera3D
 var live: Camera3D
 var world
-var points: Array[MeshInstance3D] = []
+var ground_id:ShaderMaterial
 var log_file: FileAccess
 var directory: String
 var count := 0
@@ -42,22 +42,37 @@ func setup(scene, folder: String):
 		copy.material_override=teal
 		copy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		src.layers=HERO
-	var pink:=StandardMaterial3D.new()
-	pink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	pink.albedo_color=Color.MAGENTA
-	for i in range(8):
-		var mi:=MeshInstance3D.new()
-		var mesh:=SphereMesh.new()
-		mesh.radius=.048
-		mesh.height=.025
-		mi.mesh=mesh
-		mi.material_override=pink
-		mi.layers=DIAG
-		mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
-		points.append(mi)
+	# Draw the real terrain and the five inlaid bank treads in the diagnostic
+	# viewport. Only fragments inside a foot-sized neighbourhood change colour.
+	var shader:=Shader.new()
+	shader.code="""
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform vec2 foot_xz;
+varying vec3 position_world;
+void vertex(){position_world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
+void fragment(){
+	float d=distance(position_world.xz,foot_xz);
+	ALBEDO=(d>.18 && d<.75)?vec3(1.,0.,1.):vec3(.12,.12,.12);
+}
+"""
+	ground_id=ShaderMaterial.new()
+	ground_id.shader=shader
+	for node in world.get_children():
+		var src:=node as MeshInstance3D
+		if not src or not src.mesh: continue
+		var bounds:=src.get_aabb()
+		var tread:=src.mesh is ArrayMesh and bounds.position.x>5.4 and bounds.end.x<8.0 and bounds.position.z>4.0 and bounds.end.z<6.6
+		if src.name!="FacetedTerrain" and not tread: continue
+		var copy:=MeshInstance3D.new()
+		copy.mesh=src.mesh
+		src.add_child(copy)
+		copy.layers=DIAG
+		copy.material_override=ground_id
+		copy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		src.layers=HERO
 	log_file=FileAccess.open(directory+"/continuity.csv",FileAccess.WRITE)
-	log_file.store_line("ms,x,z,hero_pixels,local_ground_points")
+	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_block,chest_reference")
 	RenderingServer.frame_pre_draw.connect(prepare_frame)
 	RenderingServer.frame_post_draw.connect(read_frame)
 
@@ -68,39 +83,48 @@ func prepare_frame():
 	view.fov=live.fov
 	view.near=live.near
 	var p:Vector3=world.hero.global_position
-	for i in range(8):
-		var direction:=Vector2.from_angle(i*TAU/8.0)*.55
-		var x:=p.x+direction.x
-		var z:=p.z+direction.y
-		var ray:=PhysicsRayQueryParameters3D.create(Vector3(x,p.y+1.0,z),Vector3(x,p.y-3.0,z),1,[world.hero.get_rid()])
-		var support:Dictionary=world.get_world_3d().direct_space_state.intersect_ray(ray)
-		points[i].visible=not support.is_empty()
-		if points[i].visible: points[i].global_position=support.position+Vector3.UP*.025
+	ground_id.set_shader_parameter("foot_xz",Vector2(p.x,p.z))
 
 func read_frame():
 	if vp.render_target_update_mode!=SubViewport.UPDATE_ALWAYS or world.hero.position.x<5.5: return
 	var img:=vp.get_texture().get_image()
 	if img==null: return
 	if count==20 or count%120==119: img.save_png(directory+"/diagnostic-%05d.png"%count)
-	var ground:=0
-	for point in points:
-		if not point.visible or view.is_position_behind(point.global_position): continue
-		var pix:=Vector2i(view.unproject_position(point.global_position))
-		if not Rect2i(Vector2i.ZERO,img.get_size()).has_point(pix): continue
-		var c:=img.get_pixelv(pix)
-		if c.r>.65 and c.b>.65 and c.g<.4: ground+=1
-	img.resize(80,45,Image.INTERPOLATE_NEAREST)
+	img.resize(160,90,Image.INTERPOLATE_NEAREST)
 	var visible:=0
-	for y in range(45):
-		for x in range(80):
+	var ground:=0
+	var block:=false
+	var prev_row:=PackedByteArray()
+	prev_row.resize(160)
+	for y in range(90):
+		var left:=false
+		var up_left:=false
+		for x in range(160):
 			var c:=img.get_pixel(x,y)
 			if c.r<.25 and c.g>.75 and c.b>.75: visible+=1
-	var score:=minf(float(visible)/5.0,float(ground)/2.0)
+			var on_ground:=c.r>.72 and c.g<.25 and c.b>.72
+			if on_ground:
+				ground+=1
+				if left and up_left and prev_row[x]!=0: block=true
+			up_left=prev_row[x]!=0
+			prev_row[x]=int(on_ground)
+			left=on_ground
+	var chest:Vector3=world.hero.audit.pos("chest")
+	var torso:=false
+	if not view.is_position_behind(chest):
+		var centre:=Vector2i(view.unproject_position(chest)*.5)
+		for dy in range(-2,3):
+			for dx in range(-2,3):
+				var sample:=centre+Vector2i(dx,dy)
+				if not Rect2i(Vector2i.ZERO,img.get_size()).has_point(sample): continue
+				var c:=img.get_pixelv(sample)
+				if c.r<.25 and c.g>.75 and c.b>.75: torso=true
+	var score:=minf(float(visible)/20.0,float(ground)/20.0) if block and torso else 0.0
 	if score<worst_score:
 		worst_score=score
 		root_image().save_png(directory+"/worst-clean.png")
 		vp.get_texture().get_image().save_png(directory+"/worst-id.png")
-	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground]))
+	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso)]))
 	log_file.flush()
 	count+=1
 

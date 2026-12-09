@@ -266,9 +266,11 @@ jobs:
           prior=cf986d39b1bd943cbce7b8a49784cc806c349f95
           git fetch --depth=1 origin "$prior"
           old="$RUNNER_TEMP/transition-prior"
-          cp -a river_lab "$old"
-          git show "$prior:river_lab/scripts/third_person_camera_rig.gd" > "$old/scripts/third_person_camera_rig.gd"
-          git diff --exit-code "$prior" HEAD -- river_lab/scripts/river_mill_walk.gd
+          git worktree add --detach "$old" "$prior"
+          old="$old/river_lab"
+          cp -a river_lab/assets/. "$old/assets/"
+          sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          "$GODOT_BIN" --headless --path "$old" --editor --import
           result="$RUNNER_TEMP/camera-review/transition"
           mkdir -p "$result"
           printf '%s\n' "$prior" "$GITHUB_SHA" > "$result/revisions.txt"

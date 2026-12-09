@@ -79,6 +79,7 @@ func save_tree_frame():
 func render_check():
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(obs_dir+"/corner.png")
+	if OS.get_environment("CORNER_MODE").begins_with("transition_"): return
 	var h=world.hero
 	var mat:=StandardMaterial3D.new()
 	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
