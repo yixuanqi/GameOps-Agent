@@ -6,12 +6,13 @@ on:
 permissions:
   contents: read
 jobs:
-  mill:
+  package:
     runs-on: ubuntu-24.04
-    timeout-minutes: 48
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare runtime and capture tools
+      - &prepare_runtime
+        name: Prepare runtime and capture tools
         run: |
           # The regional EC2 mirror stalled while fetching capture dependencies.
           sudo sed -Ei 's#https?://[^ /]*archive.ubuntu.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list.d/ubuntu.sources
@@ -24,7 +25,8 @@ jobs:
           curl -fL --retry 2 "$base/Godot_v4.5.2-stable_export_templates.tpz" -o /tmp/templates.zip
           mkdir -p ~/.local/share/godot/export_templates/4.5.2.stable
           unzip -jo /tmp/templates.zip templates/windows_release_x86_64.exe -d ~/.local/share/godot/export_templates/4.5.2.stable
-      - name: Import and export independent mill package
+      - &import_current
+        name: Import current playable scene
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
@@ -37,6 +39,8 @@ jobs:
           sed -i '/^\[rendering\]/a gl_compatibility/driver.windows="opengl3_angle"' river_lab/project.godot
           printf '\n[debug]\nfile_logging/enable_file_logging.pc=true\n' >> river_lab/project.godot
           "$GODOT_BIN" --headless --path river_lab --editor --import
+      - name: Export independent Windows package
+        run: |
           mkdir -p /tmp/Riverbend
           "$GODOT_BIN" --headless --path river_lab --export-release 'Windows Desktop' /tmp/Riverbend/Riverbend.exe
           cp -r river_lab/reports/licenses /tmp/Riverbend/
@@ -50,6 +54,23 @@ jobs:
         with:
           name: Riverbend-Windows
           path: /tmp/Riverbend/
+  mill:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@v4
+      - *prepare_runtime
+      - *import_current
+      - uses: actions/download-artifact@v4
+        with:
+          name: Riverbend-Windows
+          path: /tmp/Riverbend
+      - name: Verify the exact package before Linux route checks
+        working-directory: /tmp/Riverbend
+        run: |
+          test "$(cat revision.txt)" = "$GITHUB_SHA"
+          sha256sum --check checksums.txt
       - name: Check mill wall sections in the exported scene
         run: |
           probe="$PWD/river_lab/tests/mill_wall_seam.gd"
@@ -249,7 +270,7 @@ jobs:
           name: Crescent-routes-and-sections
           path: ${{ runner.temp }}/crescent
   windows-smoke:
-    needs: mill
+    needs: package
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
