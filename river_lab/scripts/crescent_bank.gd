@@ -54,6 +54,9 @@ func place(role:String,x:float,z:float,height:float,angle:float,variation:int)->
 		return
 	super.place(role,x,z,height,angle,variation)
 
+func reed_anchor(point:Vector2)->Vector2:
+	return point
+
 func _ready()->void:
 	super._ready()
 	if not scene_ok:return
@@ -61,7 +64,7 @@ func _ready()->void:
 	for point: Vector2 in [Vector2(-8.90,14.05),Vector2(-9.95,11.49),Vector2(-10.62,11.05),Vector2(-11.01,10.45),Vector2(-10.99,9.83),Vector2(-13.25,10.7),Vector2(-12.89,8.42),Vector2(-9.65,11.12),Vector2(-10.13,10.95),Vector2(-10.40,10.60),Vector2(-10.57,10.16),Vector2(-10.58,9.71),Vector2(-10.36,9.25),Vector2(-8.77,7.28),Vector2(-8.69,7.12),Vector2(-8.67,7.40)]:
 		var fan:=Node3D.new()
 		add_child(fan)
-		fan.position=ground(point)
+		fan.position=ground(reed_anchor(point))
 		for i in range(4):
 			var theta:=i*2.4+point.x
 			var inner:=1.-smoothstep(.65,2.08,point.distance_to(Vector2(-10.25,10.30)))

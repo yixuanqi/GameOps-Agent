@@ -269,10 +269,24 @@ jobs:
         with:
           name: Crescent-routes-and-sections
           path: ${{ runner.temp }}/crescent
+      - name: Walk the optional moon bridge and its original return from the same fork
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/moon"
+          mkdir -p "$root"
+          echo "$GITHUB_SHA" > "$root/revision.txt"
+          for route in original dry wet; do
+            xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode "moon_$route" --pack /tmp/Riverbend/Riverbend.pck --out "$root/$route"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Moon-bridge-native-routes
+          path: ${{ runner.temp }}/moon
   windows-smoke:
     needs: package
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -309,6 +323,9 @@ jobs:
           name: Problem-frame-Windows
           path: issue-frame-example/
           if-no-files-found: error
+      - name: Approach, try and cross the optional moon bridge with native Windows input
+        shell: pwsh
+        run: ./river_lab/tools/test_mill_windows.ps1 -MoonBridge
   camera-review:
     runs-on: ubuntu-24.04
     timeout-minutes: 75

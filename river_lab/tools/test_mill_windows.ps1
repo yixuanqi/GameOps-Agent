@@ -1,3 +1,4 @@
+param([switch]$MoonBridge)
 $ErrorActionPreference = 'Stop'
 $build = (Resolve-Path Riverbend).Path
 $profileDir = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Godot/app_userdata/River Playable Lab'
@@ -9,7 +10,10 @@ $env:RIVER_WINDOW_EVIDENCE = '1'
 $exe = Join-Path $build 'Riverbend.exe'
 $stdout = Join-Path $env:RUNNER_TEMP 'mill-game-stdout.txt'
 $stderr = Join-Path $env:RUNNER_TEMP 'mill-game-stderr.txt'
-$run = Start-Process -FilePath $exe -WorkingDirectory $build -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+$scene = if ($MoonBridge) { 'res://scenes/moon_bridge.tscn' } else { 'res://scenes/flour_morning.tscn' }
+$launchArgs = @{}
+if ($MoonBridge) { $launchArgs.ArgumentList = @($scene) }
+$run = Start-Process @launchArgs -FilePath $exe -WorkingDirectory $build -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -84,7 +88,7 @@ function Capture-ProblemFrame {
   if (!$dir) { throw 'F7 did not publish a frame pair' }
   $id = $dir.Name
   $state = Get-Content (Join-Path $dir.FullName "$id.json") -Raw | ConvertFrom-Json
-  if ($state.id -ne $id -or $state.build_sha -ne $env:GITHUB_SHA -or $state.scene -ne 'res://scenes/flour_morning.tscn' -or $state.process_frame -lt 1) { throw 'Incorrect frame identity' }
+  if ($state.id -ne $id -or $state.build_sha -ne $env:GITHUB_SHA -or $state.scene -ne $scene -or $state.process_frame -lt 1) { throw 'Incorrect frame identity' }
   $im = [System.Drawing.Bitmap]::new((Join-Path $dir.FullName "$id.png"))
   try {
     if ($im.Width -ne $state.image_size[0] -or $im.Height -ne $state.image_size[1] -or $im.Width -lt 320) { throw 'PNG readback mismatch' }
@@ -132,6 +136,26 @@ try {
   if ($gameWindow -eq [IntPtr]::Zero) { $gameWindow = $run.MainWindowHandle }
   if ($gameWindow -eq [IntPtr]::Zero) { throw 'No native game window' }
   [RiverInput]::SetForegroundWindow($gameWindow) | Out-Null
+  if ($MoonBridge) {
+    Add-Type -AssemblyName System.Drawing
+    $state=Capture-ProblemFrame
+    foreach ($p in @(@(-9.3,12),@(8.2,12),@(11.65,13.6),@(11.65,21.8),@(10.8,25.8),@(8.58,26.34),@(7.62,25.45))) {
+      $state=Walk-ForSample $p[0] $p[1] $state
+    }
+    Wait-Log 'MOON_PARTIAL' 1
+    $state=Walk-ForSample 8.85 26.50 $state
+    Wait-Log 'MOON_RESTORED' 1
+    $state=Walk-ForSample 6.69 24.50 $state
+    Wait-Log 'MOON_LOCKED' 1
+    for ($i=2;$i -le 18;$i++) {
+      $t=$i/18.
+      $z=26.2-12.25*$t-1.45*[math]::Sin([math]::PI*$t)
+      $state=Walk-ForSample (8.4-16.65*$t) $z $state
+      if ($state.actor.state -ne 'land') { throw "Missing deck support at section $i" }
+    }
+    Write-Output 'WINDOWS_MOON_APPROACH_TRY_RETRACT_CROSS PASS'
+    return
+  }
   Press 82 19 80
   Press 82 19 1100
   if ([regex]::Matches((Read-Log),$spawn).Count -ne 1) { throw 'R restarted the game' }

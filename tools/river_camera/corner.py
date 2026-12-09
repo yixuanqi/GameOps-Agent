@@ -11,7 +11,7 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new", "bridge_round_trip", "woods_west", "woods_arc", "woods_control", "woods_east", "crescent_dry", "crescent_wet", "crescent_flour"], required=True)
+parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new", "bridge_round_trip", "woods_west", "woods_arc", "woods_control", "woods_east", "crescent_dry", "crescent_wet", "crescent_flour", "moon_original", "moon_dry", "moon_wet"], required=True)
 parser.add_argument("--project", type=Path)
 parser.add_argument("--pack", type=Path)
 parser.add_argument("--out", type=Path, required=True)
@@ -19,7 +19,7 @@ args = parser.parse_args()
 out = args.out.resolve()
 out.mkdir(parents=True, exist_ok=False)
 env = dict(os.environ, CORNER_DIR=str(out), CORNER_MODE=args.mode, LIBGL_ALWAYS_SOFTWARE="1")
-game = subprocess.Popen([os.environ["GODOT_BIN"], *(["--main-pack", str(args.pack.resolve())] if args.pack else ["--path", str(args.project.resolve())]), *([] if args.mode.startswith("crescent_") else ["--fixed-fps","60"]),"--resolution","960x540","--position","0,0","--audio-driver","Dummy","--script",str(Path(__file__).with_name("corner.gd").resolve())], env=env, stdout=(out/"game.log").open("w"), stderr=subprocess.STDOUT)
+game = subprocess.Popen([os.environ["GODOT_BIN"], *(["--main-pack", str(args.pack.resolve())] if args.pack else ["--path", str(args.project.resolve())]), *([] if args.mode.startswith(("crescent_","moon_")) else ["--fixed-fps","60"]),"--resolution","960x540","--position","0,0","--audio-driver","Dummy","--script",str(Path(__file__).with_name("corner.gd").resolve())], env=env, stdout=(out/"game.log").open("w"), stderr=subprocess.STDOUT)
 x = C.CDLL("libX11.so.6")
 xt = C.CDLL("libXtst.so.6")
 x.XOpenDisplay.restype = C.c_void_p
@@ -108,7 +108,10 @@ try:
     assert abs(float(last()[3])+9.1)<.1
     xt.XTestFakeMotionEvent(display,0,480,270,0);x.XSync(display,0)
     record=subprocess.Popen(["ffmpeg","-nostdin","-y","-v","error","-f","x11grab","-video_size","960x540","-framerate","20","-i",env["DISPLAY"],"-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p",str(out/"route.mp4")])
-    if args.mode.startswith("crescent_"):
+    if args.mode.startswith("moon_"):
+        from moon_return import run_route
+        run_route(args.mode,out,walk,turn,key,last,rows)
+    elif args.mode.startswith("crescent_"):
         from crescent_window import run_route
         run_route(args.mode,out,walk,turn,key,last)
     elif args.mode.startswith("woods_"):

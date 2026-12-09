@@ -14,7 +14,8 @@ var forest_camera: FileAccess
 func _initialize(): call_deferred("begin")
 
 func begin():
-	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
+	var moon:=OS.get_environment("CORNER_MODE").begins_with("moon_")
+	change_scene_to_file("res://scenes/moon_bridge.tscn" if moon else ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	world=current_scene
 	obs_dir=OS.get_environment("CORNER_DIR")
@@ -32,7 +33,7 @@ func begin():
 		var monitor=load(get_script().resource_path.get_base_dir()+"/continuity.gd").new()
 		world.add_child(monitor)
 		monitor.setup(world,obs_dir)
-	if mode.begins_with("crescent_"):
+	if moon or mode.begins_with("crescent_"):
 		var observer=load(get_script().resource_path.get_base_dir()+"/crescent_view.gd").new()
 		world.add_child(observer)
 		observer.setup(world,obs_dir)
@@ -77,6 +78,7 @@ func sample():
 		call_deferred("save_tree_frame")
 	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z,turn_degrees,world.orbit_camera.yaw]))
 	stream.flush()
+	if OS.get_environment("CORNER_MODE").begins_with("moon_"):sample_bridge(space)
 	if forest_camera:
 		forest_camera.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.orbit_camera.foreground_side,world.orbit_camera.foreground_amount]))
 		forest_camera.flush()
@@ -127,3 +129,22 @@ func render_check():
 		mi.queue_free()
 	var result:=FileAccess.open(obs_dir+"/visible.txt",FileAccess.WRITE)
 	result.store_line(str(visible))
+
+func sample_bridge(space:PhysicsDirectSpaceState3D)->void:
+	var f:=FileAccess.open(obs_dir+"/bridge_state",FileAccess.WRITE)
+	f.store_line(str(world.lowered)+" "+str(world.sealed)+" "+str(world.leaf.has_meta("locked")))
+	f.close()
+	if world.lowered<.005 or world.lowered>.999 or (world.lowered>.25 and world.lowered<.8):
+		var label: String="locked" if world.leaf.has_meta("locked") else ("raised" if world.lowered<.005 else "partial")
+		var output:=obs_dir+"/"+label+".csv"
+		if not FileAccess.file_exists(output):
+			var cuts:=FileAccess.open(output,FileAccess.WRITE)
+			for i in range(world.LEAF_FIRST,world.LEAF_END):
+				for across:float in [-.7,0.,.7]:
+					for u:float in [.045,.5,.955]:
+						var v:Vector3=world.edge((i+u)/18.,across)
+						var ray:=PhysicsRayQueryParameters3D.create(v+Vector3.UP*.35,v-Vector3.UP*.35,1,[world.hero.get_rid()])
+						var hit:=space.intersect_ray(ray)
+						var deck:bool=not hit.is_empty() and hit.collider.has_meta("mill_dry_deck")
+						cuts.store_csv_line([i,u,across,deck])
+			cuts.close()
