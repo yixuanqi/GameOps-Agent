@@ -110,10 +110,10 @@ try:
     record=subprocess.Popen(["ffmpeg","-nostdin","-y","-v","error","-f","x11grab","-video_size","960x540","-framerate","20","-i",env["DISPLAY"],"-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p",str(out/"route.mp4")])
     if args.mode=="bridge_round_trip":
         walk(-9.3,12.0)
-        turn(-math.pi/2)
         first=int(last()[0])
         walk(8.3,12.0)
         east=int(last()[0])
+        turn(math.pi/2)
         walk(-8.6,12.0)
         end=int(last()[0])
         crossings={}
