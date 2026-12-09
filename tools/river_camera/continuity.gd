@@ -8,6 +8,7 @@ var view: Camera3D
 var live: Camera3D
 var world
 var ground_id:ShaderMaterial
+var water_id:ShaderMaterial
 var log_file: FileAccess
 var directory: String
 var count := 0
@@ -71,8 +72,28 @@ void fragment(){
 		copy.material_override=ground_id
 		copy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		src.layers=HERO
+	var water:=world.get_node("HandPaintedWater") as MeshInstance3D
+	var paint:=water.material_override as ShaderMaterial
+	var water_shader:=Shader.new()
+	var code:=paint.shader.code.replace("void fragment(){","uniform vec2 foot_xz;\nvoid fragment(){")
+	var end:=code.rfind("}")
+	water_shader.code=code.left(end)+"""
+	float radius=distance(world_xz,foot_xz);
+	if(radius>.18 && radius<.75){ALBEDO=vec3(1.,1.,0.); ALPHA=1.;}
+	else {ALBEDO=vec3(.12);}
+}
+"""
+	water_id=ShaderMaterial.new()
+	water_id.shader=water_shader
+	var water_copy:=MeshInstance3D.new()
+	water_copy.mesh=water.mesh
+	water.add_child(water_copy)
+	water_copy.layers=DIAG
+	water_copy.material_override=water_id
+	water_copy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	water.layers=HERO
 	log_file=FileAccess.open(directory+"/continuity.csv",FileAccess.WRITE)
-	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_block,chest_reference")
+	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_or_wading_block,chest_reference,state,water_pixels")
 	RenderingServer.frame_pre_draw.connect(prepare_frame)
 	RenderingServer.frame_post_draw.connect(read_frame)
 
@@ -84,6 +105,7 @@ func prepare_frame():
 	view.near=live.near
 	var p:Vector3=world.hero.global_position
 	ground_id.set_shader_parameter("foot_xz",Vector2(p.x,p.z))
+	water_id.set_shader_parameter("foot_xz",Vector2(p.x,p.z))
 
 func read_frame():
 	if vp.render_target_update_mode!=SubViewport.UPDATE_ALWAYS or world.hero.position.x<5.5: return
@@ -93,6 +115,8 @@ func read_frame():
 	img.resize(160,90,Image.INTERPOLATE_NEAREST)
 	var visible:=0
 	var ground:=0
+	var water:=0
+	var wading:bool=world.hero.state in ["wade","swim","shore_exit"]
 	var block:=false
 	var prev_row:=PackedByteArray()
 	prev_row.resize(160)
@@ -103,12 +127,15 @@ func read_frame():
 			var c:=img.get_pixel(x,y)
 			if c.r<.25 and c.g>.75 and c.b>.75: visible+=1
 			var on_ground:=c.r>.72 and c.g<.25 and c.b>.72
-			if on_ground:
-				ground+=1
+			var on_water:=c.r>.72 and c.g>.72 and c.b<.25
+			ground+=int(on_ground)
+			water+=int(on_water)
+			var support:=on_ground or (wading and on_water)
+			if support:
 				if left and up_left and prev_row[x]!=0: block=true
 			up_left=prev_row[x]!=0
-			prev_row[x]=int(on_ground)
-			left=on_ground
+			prev_row[x]=int(support)
+			left=support
 	var chest:Vector3=world.hero.audit.pos("chest")
 	var torso:=false
 	if not view.is_position_behind(chest):
@@ -119,12 +146,12 @@ func read_frame():
 				if not Rect2i(Vector2i.ZERO,img.get_size()).has_point(sample): continue
 				var c:=img.get_pixelv(sample)
 				if c.r<.25 and c.g>.75 and c.b>.75: torso=true
-	var score:=minf(float(visible)/20.0,float(ground)/20.0) if block and torso else 0.0
+	var score:=minf(float(visible)/20.0,float(ground+(water if wading else 0))/20.0) if block and torso else 0.0
 	if score<worst_score:
 		worst_score=score
 		root_image().save_png(directory+"/worst-clean.png")
 		vp.get_texture().get_image().save_png(directory+"/worst-id.png")
-	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso)]))
+	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso),world.hero.state,water]))
 	log_file.flush()
 	count+=1
 

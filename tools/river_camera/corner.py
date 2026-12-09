@@ -155,7 +155,13 @@ try:
         if args.mode.startswith("transition_"):
             with (out/"continuity.csv").open() as f:
                 frames=list(csv.DictReader(f))
-            bad=[r for r in frames if int(r["hero_pixels"])<20 or int(r["ground_pixels"])<20 or int(r["ground_block"])==0 or int(r["chest_reference"])==0]
+            def readable(row):
+                support=int(row["ground_pixels"])
+                if row["state"] in {"wade","swim","shore_exit"}:
+                    support+=int(row["water_pixels"])
+                return (int(row["hero_pixels"])>=20 and support>=20
+                        and int(row["ground_or_wading_block"])==1 and int(row["chest_reference"])==1)
+            bad=[r for r in frames if not readable(r)]
             summary=dict(frames=len(frames),bad=len(bad),first=bad[:1],last=bad[-1:])
             print("CONTINUITY",summary,flush=True)
             (out/"continuity.json").write_text(json.dumps(summary,indent=2))
