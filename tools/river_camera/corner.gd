@@ -131,9 +131,10 @@ func render_check():
 	result.store_line(str(visible))
 
 func sample_bridge(space:PhysicsDirectSpaceState3D)->void:
-	var f:=FileAccess.open(obs_dir+"/bridge_state",FileAccess.WRITE)
+	var f:=FileAccess.open(obs_dir+"/bridge_state.tmp",FileAccess.WRITE)
 	f.store_line(str(world.lowered)+" "+str(world.sealed)+" "+str(world.leaf.has_meta("locked")))
 	f.close()
+	DirAccess.rename_absolute(obs_dir+"/bridge_state.tmp",obs_dir+"/bridge_state")
 	if world.lowered<.005 or world.lowered>.999 or (world.lowered>.25 and world.lowered<.8):
 		var label: String="locked" if world.leaf.has_meta("locked") else ("raised" if world.lowered<.005 else "partial")
 		var output:=obs_dir+"/"+label+".csv"

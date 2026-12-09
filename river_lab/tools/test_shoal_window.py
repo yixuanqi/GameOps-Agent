@@ -63,7 +63,7 @@ def listen(label):
     path = game.out / ("shoal-listen-" + label + ".wav")
     subprocess.run(["ffmpeg","-nostdin","-y","-v","error","-f","pulse","-i","mill.monitor","-t","5","-c:a","pcm_s16le",str(path)],check=True)
 
-def settle_axis(axis, target):
+def settle_axis(axis, target, other_target=None):
     game.walk(axis,target)
     time.sleep(.35)
     for attempt in range(30):
@@ -75,12 +75,25 @@ def settle_axis(axis, target):
         # A cardinal tap can advance half a metre in a software-rendered frame.
         # Alternate the transverse key to reduce travel per tick without drifting.
         transverse=(("a","d"),("w","s"))[axis][attempt%2]
+        if other_target is not None:
+            other=float(rows()[-1][2-axis])
+            transverse=(("d","a"),("w","s"))[axis][int(other>other_target)]
         game.key("keydown",button,"keydown",transverse,"sleep","0.045","keyup",button,"keyup",transverse)
         time.sleep(.5)
     raise AssertionError(("foot placement",target,rows()[-1]))
 
 def foot(end):
-    settle_axis(1,30.8+end*1.12)
+    target_z=30.8+end*1.12
+    settle_axis(1,target_z,9.45)
+    # A forward correction can also move sideways. Confirm both coordinates
+    # on the narrow trough before testing its unchanged tilt requirement.
+    for _ in range(10):
+        x,z=map(float,rows()[-1][1:3])
+        if abs(x-9.45)<.22 and abs(z-target_z)<.22:
+            break
+        if abs(x-9.45)>=.22: settle_axis(0,9.45,target_z)
+        else: settle_axis(1,target_z,9.45)
+    else: raise AssertionError(("trough placement",rows()[-1]))
     expect(lambda: int(rows()[-1][5])==end and abs(float(rows()[-1][6])+end*.14)<.008,"tilt or level")
     time.sleep(1.5)
     time.sleep(1.2)
