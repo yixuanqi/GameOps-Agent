@@ -62,7 +62,7 @@ func setup(scene, folder: String):
 	RenderingServer.frame_post_draw.connect(read_frame)
 
 func prepare_frame():
-	if world.hero.position.x < 5.5: return
+	if world.hero.position.x < 4.5: return
 	vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	view.global_transform=live.global_transform
 	view.fov=live.fov
@@ -73,12 +73,12 @@ func prepare_frame():
 		var x:=p.x+direction.x
 		var z:=p.z+direction.y
 		var ray:=PhysicsRayQueryParameters3D.create(Vector3(x,p.y+1.0,z),Vector3(x,p.y-3.0,z),1,[world.hero.get_rid()])
-		var support:=world.get_world_3d().direct_space_state.intersect_ray(ray)
+		var support:Dictionary=world.get_world_3d().direct_space_state.intersect_ray(ray)
 		points[i].visible=not support.is_empty()
 		if points[i].visible: points[i].global_position=support.position+Vector3.UP*.025
 
 func read_frame():
-	if vp.render_target_update_mode!=SubViewport.UPDATE_ALWAYS: return
+	if vp.render_target_update_mode!=SubViewport.UPDATE_ALWAYS or world.hero.position.x<5.5: return
 	var img:=vp.get_texture().get_image()
 	if img==null: return
 	if count==20 or count%120==119: img.save_png(directory+"/diagnostic-%05d.png"%count)
