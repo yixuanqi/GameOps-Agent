@@ -255,7 +255,7 @@ jobs:
           path: mill-windows-input.log
   camera-review:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - name: Prepare runtime and capture tools
@@ -310,6 +310,38 @@ jobs:
           printf '%s\n' "$prior" "$GITHUB_SHA" > "$result/revisions.txt"
           xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode transition_old --project "$old" --out "$result/before"
           xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode transition_new --project river_lab --out "$result/after"
+      - name: Check the two forest approaches and the control tree with native input
+        run: |
+          set -euo pipefail
+          frozen=2f187106d597fd94bcdbdff8030ec38790075c63
+          git fetch --depth=1 origin "$frozen"
+          old="$RUNNER_TEMP/forest-prior"
+          git worktree add --detach "$old" "$frozen"
+          old="$old/river_lab"
+          cp -a river_lab/assets/. "$old/assets/"
+          sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          "$GODOT_BIN" --headless --path "$old" --editor --import
+          result="$RUNNER_TEMP/camera-review/forest"
+          mkdir -p "$result"
+          printf '%s\n' "$frozen" "$GITHUB_SHA" > "$result/revisions.txt"
+          for mode in woods_west woods_arc woods_control woods_east; do
+            for version in before after; do
+              project=river_lab
+              if [[ $version == before ]]; then project="$old"; fi
+              xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode "$mode" --project "$project" --out "$result/$mode-$version"
+            done
+            python - "$result" "$mode" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]); mode=sys.argv[2]
+          old,new=[json.loads((root/(mode+"-"+v)/"forest.json").read_text()) for v in ("before","after")]
+          print(mode,old["lost"],new["lost"])
+          if mode in ("woods_west","woods_arc"):
+              assert old["lost"]>0 and new["lost"]==0
+          else:
+              assert new["lost"]<=old["lost"]
+          PY
+          done
       - name: Orbit and walk twice at the trees, bridge and rock
         run: |
           export CAMERA_DIR="$RUNNER_TEMP/camera-review" LIBGL_ALWAYS_SOFTWARE=1

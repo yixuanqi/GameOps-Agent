@@ -18,6 +18,13 @@ var avoid_shift:=Vector2.ZERO
 var tree_bodies:Array[StaticBody3D]=[]
 var tree_rids:Array[RID]=[]
 var tree_by_rid:Dictionary={}
+const CameraCreature=preload("res://scripts/imported_enemy.gd")
+var foreground_actor:CameraCreature
+var last_foreground_centre:=Vector3.INF
+var last_base_eye:=Vector3.INF
+var foreground_side:=0.0
+var foreground_amount:=0.0
+var foreground_hold:=0.0
 var last_eye:=Vector3.ZERO
 var eye_initialized:bool=false
 var lens_detours:int=0
@@ -203,6 +210,69 @@ var settling_building_view := false
 var building_zone := SphereShape3D.new()
 const SHELL_MASK := 1 << 8
 
+func sight_gap(eye:Vector3,point:Vector3,obstacle:Vector3)->float:
+	return Geometry3D.get_closest_point_to_segment(obstacle,eye,point).distance_to(obstacle)
+
+func foreground_view(delta:float,anchor:Vector3,base:Vector3,side:Vector3)->Vector3:
+	if not is_instance_valid(foreground_actor): return base
+	if foreground_amount==0.0 and (base.distance_to(anchor)>3.8 or foreground_actor.global_position.distance_squared_to(anchor)>20.25):
+		last_foreground_centre=Vector3.INF
+		last_base_eye=Vector3.INF
+		return base
+	foreground_actor.update_geometry()
+	var shape:=foreground_actor.posed_bounds.grow(.10)
+	var centre:=shape.get_center()
+	var step:=actor.velocity.slide(Vector3.UP).normalized()
+	if step.length_squared()<.1: step=-Vector3(sin(view_yaw),0,cos(view_yaw))
+	var ground:=actor.global_position-Vector3.UP*.85+step*.55
+	var offset:=base-anchor
+	var in_front:bool=(centre-anchor).dot(offset)>0 and (centre-base).dot(-offset)>0
+	# Account for the few frames needed to travel under the tree. Predict in
+	# world space so a rapidly rotating camera cannot project a long chord.
+	var later:=shape
+	var next_eye:=base
+	if last_foreground_centre!=Vector3.INF and last_base_eye!=Vector3.INF:
+		later.position+=((centre-last_foreground_centre)*(.14/maxf(delta,.001))).limit_length(.48)
+		next_eye+=((base-last_base_eye)*(.14/maxf(delta,.001))).limit_length(.55)
+	last_foreground_centre=centre
+	last_base_eye=base
+	var ahead:Vector3=(actor.velocity*.14).limit_length(.45)
+	var blocked:=offset.length()<3.6 and in_front and (
+		(segment_box(base,anchor,shape) and segment_box(base,ground,shape))
+		or (segment_box(next_eye,anchor+ahead,later) and segment_box(next_eye,ground+ahead,later)))
+	if blocked and foreground_side==0.0:
+		var near_tree:=false
+		for tree in tree_bodies:
+			if Vector2(tree.position.x-anchor.x,tree.position.z-anchor.z).length_squared()<9.0:
+				near_tree=true
+				break
+		blocked=near_tree
+	var shoulder:=anchor+Vector3(sin(view_yaw),0,cos(view_yaw))*.65+Vector3.UP*2.5
+	if blocked and foreground_side==0:
+		var best:=0.0
+		for sign_value:float in [-1.0,1.0]:
+			var eye:=shoulder+side*sign_value*1.6
+			if safe_distance(anchor,eye,true)<anchor.distance_to(eye)-.01: continue
+			var gap:=minf(sight_gap(eye,anchor,centre),sight_gap(eye,ground,centre))
+			if gap>best and not segment_box(eye,anchor,shape) and not segment_box(eye,ground,shape) and not segment_box(eye,anchor+ahead,later) and not segment_box(eye,ground+ahead,later):
+				best=gap
+				foreground_side=sign_value
+	if blocked: foreground_hold=.42
+	else: foreground_hold=maxf(0,foreground_hold-delta)
+	var active:=foreground_hold>0 and foreground_side!=0
+	foreground_amount=move_toward(foreground_amount,1.0 if active else 0.0,delta*(6.0 if active else 2.4))
+	if foreground_amount==0.0:
+		foreground_side=0
+		return base
+	var target:=base.lerp(shoulder+side*foreground_side*1.6,foreground_amount)
+	var reach:=safe_distance(anchor,target,true)
+	target=anchor+anchor.direction_to(target)*minf(reach,anchor.distance_to(target))
+	var motion:=target-last_eye
+	var sweep:=query(last_eye,motion)
+	sweep.collision_mask|=SHELL_MASK
+	var hit:=get_world_3d().direct_space_state.cast_motion(sweep)
+	return last_eye+motion*maxf(0,hit[0]-.004/maxf(.004,motion.length())) if hit[0]<1.0 else target
+
 func building_view(delta:float,anchor:Vector3,base:Vector3,_radial:Vector3)->Vector3:
 	var nearby := query(anchor)
 	if building_zone.radius != 3.0: building_zone.radius = 3.0
@@ -303,12 +373,17 @@ func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 		var rate := 15.0 if target < distance else 5.0
 		distance = minf(clearance,lerpf(distance,target,1.0-exp(-rate*delta)))
 		candidate = building_view(delta,anchor,anchor + offset * distance,radial)
-		if settling_building_view:
+		if not settling_building_view:
+			candidate=foreground_view(delta,anchor,candidate,side)
+		if settling_building_view or foreground_amount>0:
 			var sight := candidate - anchor
 			if sight.length_squared()>.001: offset = sight.normalized()
 		avoid_shift = Vector2.ZERO
 		recovery = 0.0
 	else:
+		foreground_side=0
+		foreground_hold=0
+		foreground_amount=0
 		building_lift = 0.0
 		settling_building_view = false
 		if distance<0:distance=safe

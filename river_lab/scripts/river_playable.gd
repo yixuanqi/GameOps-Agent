@@ -129,6 +129,7 @@ func _ready()->void:
 		e.setup("slime" if i==0 else "fox","guard_a" if i==0 else "guard_b",Vector3(p.x,surface_y(p.x,p.y)+(.61 if i==0 else .52),p.y))
 		if not e.source_ok:push_error("Mature model import failed");get_tree().quit(2);return
 		guards.append(e)
+		if i==0: orbit_camera.foreground_actor=e
 	benchmark="--benchmark" in OS.get_cmdline_user_args()
 	if benchmark and DisplayServer.get_name()!="headless":
 		Engine.max_fps=0

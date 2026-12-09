@@ -7,6 +7,7 @@ var vp: SubViewport
 var view: Camera3D
 var live: Camera3D
 var world
+var forest_sample:=false
 var ground_id:ShaderMaterial
 var water_id:ShaderMaterial
 var log_file: FileAccess
@@ -16,6 +17,7 @@ var worst_score:=INF
 
 func setup(scene, folder: String):
 	world=scene
+	forest_sample=OS.get_environment("CORNER_MODE").begins_with("woods_")
 	directory=folder
 	live=world.orbit_camera.camera
 	live.cull_mask &= ~DIAG
@@ -50,11 +52,14 @@ func setup(scene, folder: String):
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform vec2 foot_xz;
+uniform vec2 heading;
 varying vec3 position_world;
 void vertex(){position_world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
 void fragment(){
-	float d=distance(position_world.xz,foot_xz);
-	ALBEDO=(d>.18 && d<.75)?vec3(1.,0.,1.):vec3(.12,.12,.12);
+	vec2 delta=position_world.xz-foot_xz;
+	float d=length(delta);
+	bool forward_patch=length(heading)>.1;
+	ALBEDO=(d>.18 && d<(forward_patch?1.05:.75) && (!forward_patch || dot(delta,heading)>0.))?vec3(1.,0.,1.):vec3(.12,.12,.12);
 }
 """
 	ground_id=ShaderMaterial.new()
@@ -93,22 +98,27 @@ void fragment(){
 	water_copy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.layers=HERO
 	log_file=FileAccess.open(directory+"/continuity.csv",FileAccess.WRITE)
-	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_or_wading_block,chest_reference,state,water_pixels")
+	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_or_wading_block,chest_reference,state,water_pixels,pitch,yaw,slime_x,slime_z,hp")
 	RenderingServer.frame_pre_draw.connect(prepare_frame)
 	RenderingServer.frame_post_draw.connect(read_frame)
 
 func prepare_frame():
-	if world.hero.position.x < 4.5: return
+	if (world.hero.position.z > -8 if forest_sample else world.hero.position.x < 4.5): return
 	vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	view.global_transform=live.global_transform
 	view.fov=live.fov
 	view.near=live.near
 	var p:Vector3=world.hero.global_position
 	ground_id.set_shader_parameter("foot_xz",Vector2(p.x,p.z))
+	if forest_sample:
+		var motion:Vector3=world.hero.velocity
+		var heading:=Vector2(motion.x,motion.z)
+		if heading.length()<.1: heading=Vector2(-live.global_basis.z.x,-live.global_basis.z.z)
+		ground_id.set_shader_parameter("heading",heading.normalized())
 	water_id.set_shader_parameter("foot_xz",Vector2(p.x,p.z))
 
 func read_frame():
-	if vp.render_target_update_mode!=SubViewport.UPDATE_ALWAYS or world.hero.position.x<5.5: return
+	if vp.render_target_update_mode!=SubViewport.UPDATE_ALWAYS or (world.hero.position.z > -9 if forest_sample else world.hero.position.x<5.5): return
 	var img:=vp.get_texture().get_image()
 	if img==null: return
 	if count==20 or count%120==119: img.save_png(directory+"/diagnostic-%05d.png"%count)
@@ -151,7 +161,7 @@ func read_frame():
 		worst_score=score
 		root_image().save_png(directory+"/worst-clean.png")
 		vp.get_texture().get_image().save_png(directory+"/worst-id.png")
-	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso),world.hero.state,water]))
+	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso),world.hero.state,water,world.orbit_camera.view_pitch,world.orbit_camera.view_yaw,world.guards[0].position.x,world.guards[0].position.z,world.guards[0].hp]))
 	log_file.flush()
 	count+=1
 

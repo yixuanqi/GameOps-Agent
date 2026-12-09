@@ -9,6 +9,7 @@ var tree_peak := -1.0
 var saving_tree := false
 var previous_view := Vector3.ZERO
 var obs_dir: String
+var forest_camera: FileAccess
 
 func _initialize(): call_deferred("begin")
 
@@ -19,10 +20,15 @@ func begin():
 	obs_dir=OS.get_environment("CORNER_DIR")
 	stream=FileAccess.open(obs_dir+"/trace.csv",FileAccess.WRITE)
 	var best:=INF
+	var mode:=OS.get_environment("CORNER_MODE")
+	var landmark:Vector3=world.guards[0].position
+	if mode.contains("woods_control"): landmark=Vector3(-9.90,2,-21.36)
 	for body in world.orbit_camera.tree_bodies:
-		var d: float=body.position.distance_to(world.guards[0].position)
+		var d: float=body.position.distance_to(landmark)
 		if d<best:best=d;location=body.global_position
-	if OS.get_environment("CORNER_MODE") in ["transition_old","transition_new"]:
+	if mode.begins_with("woods_") and "foreground_amount" in world.orbit_camera:
+		forest_camera=FileAccess.open(obs_dir+"/detour.csv",FileAccess.WRITE)
+	if mode in ["transition_old","transition_new"] or mode.begins_with("woods_"):
 		var monitor=load(get_script().resource_path.get_base_dir()+"/continuity.gd").new()
 		world.add_child(monitor)
 		monitor.setup(world,obs_dir)
@@ -67,6 +73,9 @@ func sample():
 		call_deferred("save_tree_frame")
 	stream.store_csv_line(PackedStringArray([Time.get_ticks_msec(),h.state,world.orbit_camera.view_yaw,h.position.x,h.position.z,cam.global_position.distance_to(h.position+Vector3.UP*.45),height,location.x,location.z,hits,int(swept),cam.global_position.x,cam.global_position.y,cam.global_position.z,turn_degrees,world.orbit_camera.yaw]))
 	stream.flush()
+	if forest_camera:
+		forest_camera.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.orbit_camera.foreground_side,world.orbit_camera.foreground_amount]))
+		forest_camera.flush()
 	if not saved and FileAccess.file_exists(obs_dir+"/inspect"):
 		saved=true
 		call_deferred("render_check")

@@ -11,7 +11,7 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new", "bridge_round_trip"], required=True)
+parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new", "bridge_round_trip", "woods_west", "woods_arc", "woods_control", "woods_east"], required=True)
 parser.add_argument("--project", type=Path)
 parser.add_argument("--pack", type=Path)
 parser.add_argument("--out", type=Path, required=True)
@@ -108,7 +108,10 @@ try:
     assert abs(float(last()[3])+9.1)<.1
     xt.XTestFakeMotionEvent(display,0,480,270,0);x.XSync(display,0)
     record=subprocess.Popen(["ffmpeg","-nostdin","-y","-v","error","-f","x11grab","-video_size","960x540","-framerate","20","-i",env["DISPLAY"],"-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p",str(out/"route.mp4")])
-    if args.mode=="bridge_round_trip":
+    if args.mode.startswith("woods_"):
+        from forest_routes import run_route
+        run_route(args.mode,out,walk,turn,last,display,xt,x)
+    elif args.mode=="bridge_round_trip":
         walk(-9.3,12.0)
         first=int(last()[0])
         walk(8.3,12.0)
