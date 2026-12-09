@@ -32,6 +32,10 @@ func begin():
 		var monitor=load(get_script().resource_path.get_base_dir()+"/continuity.gd").new()
 		world.add_child(monitor)
 		monitor.setup(world,obs_dir)
+	if mode.begins_with("crescent_"):
+		var observer=load(get_script().resource_path.get_base_dir()+"/crescent_view.gd").new()
+		world.add_child(observer)
+		observer.setup(world,obs_dir)
 	physics_frame.connect(sample)
 
 func sample():

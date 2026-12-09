@@ -190,11 +190,7 @@ func _unhandled_input(event:InputEvent)->void:
 				channel_repaired = true
 				for segment in channel_bed:
 					segment.material_override = mat(Color("#489b9c"))
-				var edge := Vector3(-6.95, surface_y(-6.95, 11.75), 11.75)
-				resident_clips.play("Walk", .15)
-				var approach := create_tween()
-				approach.tween_property(pond_resident, "position", edge, 1.25)
-				approach.tween_callback(func(): resident_clips.play("Graze", .2))
+				start_pond_drink()
 				pool.material_override = mat(Color("#52a49a"))
 				channel_plank.rotation.z = PI * .45
 				return
@@ -268,6 +264,13 @@ func setup_sound() -> void:
 	manual_hint.get_parent().add_child(volume_label)
 	apply_volume()
 
+func start_pond_drink()->void:
+	var edge := Vector3(-6.95, surface_y(-6.95, 11.75), 11.75)
+	resident_clips.play("Walk", .15)
+	var approach := create_tween()
+	approach.tween_property(pond_resident, "position", edge, 1.25)
+	approach.tween_callback(func(): resident_clips.play("Graze", .2))
+
 func apply_volume() -> void:
 	for voice in sound_players:
 		voice.volume_db = -80.0 if mix_db <= -48.0 else mix_db
@@ -287,7 +290,7 @@ func update_camera(delta: float) -> void:
 		orbit_camera.camera.fov = lerpf(60.0, 49.0, orbit_camera.aim_blend)
 		if review_camera_locked:
 			orbit_camera.camera.global_transform = get_tree().get_meta("mill_return_camera")
-			var head_low := resident_clips.current_animation == "Graze" and resident_clips.current_animation_position >= 3.20 and resident_clips.current_animation_position < 4.25
+			var head_low := Vector2(pond_resident.position.x, pond_resident.position.z).distance_to(Vector2(-6.95,11.75)) < .035 and resident_clips.current_animation == "Graze" and resident_clips.current_animation_position >= 3.20 and resident_clips.current_animation_position < 4.25
 			if not review_frame_announced and (not channel_repaired or head_low):
 				review_frame_announced = true
 				print("MILL_REVIEW_FRAME_READY")

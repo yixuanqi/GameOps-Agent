@@ -132,7 +132,8 @@ with game.log.open("w") as stream:
         frames = [row.split() for row in after_reset if row.startswith("PEAR_RETURN ")]
         assert len(frames) >= 4
         assert all(abs(float(row[3])) < .0001 and float(row[4]) < .14 and row[5]=="false" for row in frames)
-        assert all(row[1:3] == ["52a49a","Graze"] for row in frames[-4:]), frames[-4:]
+        assert all(row[1] == "52a49a" for row in frames[-4:]), frames[-4:]
+        assert any(line.startswith("CRESCENT_DRINK ") for line in after_reset), "missing head-down contact at the repaired pond"
         assert game.trace()[3:5] == (False, True) and fruit()=="ON_CART"
         assert after_reset.count("PEAR_CHOICE ON_CART")==1
         game.state_frame("pear-channel-cart-return.png")

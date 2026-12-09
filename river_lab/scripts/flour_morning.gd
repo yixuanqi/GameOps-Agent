@@ -1,4 +1,4 @@
-extends "res://scripts/upstream_shoal.gd"
+extends "res://scripts/crescent_bank.gd"
 
 const MorningSound=preload("res://scripts/morning_sound.gd")
 const TABLE := Vector2(-7.10,5.98)

@@ -172,7 +172,8 @@ with game.log.open("w") as output:
             assert game.trace()[3:5]==(False,opened)
             if opened:
                 state=[s for s in game.log.read_text().splitlines() if s.startswith("PEAR_RETURN ")][-1].split()
-                assert state[1:3]==["52a49a","Graze"] and abs(float(state[3]))<.0001, state
+                assert state[1]=="52a49a" and abs(float(state[3]))<.0001, state
+                assert "CRESCENT_DRINK " in game.log.read_text(), "repaired pond resident never drank"
             game.walk(1,5.3)
             print("SHOAL_ROUTE",route,"PASS",flush=True)
     finally:

@@ -219,6 +219,33 @@ jobs:
         with:
           name: Riverbend-window-and-audio
           path: river_lab/reports/mill*
+      - name: Walk the crescent bank in both directions in the export
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/crescent"
+          mkdir -p "$root"
+          echo "$GITHUB_SHA" > "$root/revision.txt"
+          export CRESCENT_SECTIONS="$root/sections.csv" LIBGL_ALWAYS_SOFTWARE=1
+          "$GODOT_BIN" --headless --main-pack /tmp/Riverbend/Riverbend.pck --script "$PWD/river_lab/tests/crescent_sections.gd"
+          for path in dry wet flour; do
+            xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --pack /tmp/Riverbend/Riverbend.pck --mode "crescent_$path" --out "$root/$path"
+            python tools/river_camera/crescent_clips.py "$root/$path"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Crescent-follow
+          path: ${{ runner.temp }}/crescent/wet/trail.mp4
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Crescent-village
+          path: ${{ runner.temp }}/crescent/flour/village.mp4
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Crescent-routes-and-sections
+          path: ${{ runner.temp }}/crescent
   windows-smoke:
     needs: mill
     runs-on: windows-2022

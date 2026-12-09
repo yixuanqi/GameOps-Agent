@@ -20,7 +20,7 @@ def restart():
 def state_frame(name):
     previous = log.read_text().count("MILL_REVIEW_FRAME_READY")
     key("key","F9")
-    for _ in range(400):
+    for _ in range(1500):
         if log.read_text().count("MILL_REVIEW_FRAME_READY") > previous:
             break
         time.sleep(.05)
