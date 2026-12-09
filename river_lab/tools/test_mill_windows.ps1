@@ -115,6 +115,35 @@ function Walk-ForSample([double]$gx,[double]$gz,$state) {
   }
   throw "Mill approach stalled at $($state.actor.position) heading to $gx,$gz"
 }
+# The deck cuts diagonally across the world axes. Use paired movement keys
+# so a waypoint on the deck does not produce an L-shaped trip through water.
+function Walk-BridgePoint([double]$gx,[double]$gz,$state) {
+  for ($step=0;$step -lt 32;$step++) {
+    $dx=$gx-$state.actor.position[0]; $dz=$gz-$state.actor.position[2]
+    $length=[math]::Sqrt($dx*$dx+$dz*$dz)
+    if ($length -lt .24) { return $state }
+    $keys=@()
+    if ([math]::Abs($dx) -gt .30*$length) {
+      if ($dx -gt 0) { $keys+=,@(87,17) } else { $keys+=,@(83,31) }
+    }
+    if ([math]::Abs($dz) -gt .30*$length) {
+      if ($dz -gt 0) { $keys+=,@(68,32) } else { $keys+=,@(65,30) }
+    }
+    foreach ($k in $keys) {
+      [RiverInput]::PostMessage($gameWindow,0x100,[UIntPtr]$k[0],[IntPtr](1+($k[1] -shl 16))) | Out-Null
+    }
+    try { Start-Sleep -Milliseconds ([int][math]::Clamp($length*135,50,135)) }
+    finally {
+      foreach ($k in $keys) {
+        [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]$k[0],[IntPtr](-1073741823+($k[1] -shl 16))) | Out-Null
+      }
+    }
+    Start-Sleep -Milliseconds 170
+    $state=Capture-ProblemFrame
+    if ($state.actor.state -ne 'land') { throw "Left the deck at $($state.actor.position), target $gx,$gz" }
+  }
+  throw "Bridge approach stalled at $($state.actor.position), target $gx,$gz"
+}
 function Restart-FromPanel {
   $opened=[regex]::Matches((Read-Log),'PAUSE_OPEN').Count
   $restarted=[regex]::Matches((Read-Log),'PAUSE_RESTART').Count
@@ -139,18 +168,20 @@ try {
   if ($MoonBridge) {
     Add-Type -AssemblyName System.Drawing
     $state=Capture-ProblemFrame
-    foreach ($p in @(@(-9.3,12),@(8.2,12),@(11.65,13.6),@(11.65,21.8),@(10.8,25.8),@(8.58,26.34),@(7.62,25.45))) {
+    foreach ($p in @(@(-9.3,12),@(8.2,12),@(11.65,13.6),@(11.65,21.8),@(10.8,25.8),@(8.58,26.34))) {
       $state=Walk-ForSample $p[0] $p[1] $state
     }
+    $state=Walk-BridgePoint 7.62 25.45 $state
     Wait-Log 'MOON_PARTIAL' 1
-    $state=Walk-ForSample 8.85 26.50 $state
+    $state=Walk-BridgePoint 8.85 26.50 $state
     Wait-Log 'MOON_RESTORED' 1
-    $state=Walk-ForSample 6.69 24.50 $state
+    $state=Walk-BridgePoint 7.62 25.45 $state
+    $state=Walk-BridgePoint 6.69 24.50 $state
     Wait-Log 'MOON_LOCKED' 1
     for ($i=2;$i -le 18;$i++) {
       $t=$i/18.
       $z=26.2-12.25*$t-1.45*[math]::Sin([math]::PI*$t)
-      $state=Walk-ForSample (8.4-16.65*$t) $z $state
+      $state=Walk-BridgePoint (8.4-16.65*$t) $z $state
       if ($state.actor.state -ne 'land') { throw "Missing deck support at section $i" }
     }
     Write-Output 'WINDOWS_MOON_APPROACH_TRY_RETRACT_CROSS PASS'
