@@ -122,24 +122,29 @@ function Walk-BridgePoint([double]$gx,[double]$gz,$state) {
     $dx=$gx-$state.actor.position[0]; $dz=$gz-$state.actor.position[2]
     $length=[math]::Sqrt($dx*$dx+$dz*$dz)
     if ($length -lt .24) { return $state }
+    $yaw=[double]$state.camera.input_yaw_rad
+    $side=[math]::Cos($yaw)*$dx-[math]::Sin($yaw)*$dz
+    $forward=-[math]::Sin($yaw)*$dx-[math]::Cos($yaw)*$dz
     $keys=@()
-    if ([math]::Abs($dx) -gt .30*$length) {
-      if ($dx -gt 0) { $keys+=,@(87,17) } else { $keys+=,@(83,31) }
+    if ([math]::Abs($forward) -gt .30*$length) {
+      if ($forward -gt 0) { $keys+=,@(87,17) } else { $keys+=,@(83,31) }
     }
-    if ([math]::Abs($dz) -gt .30*$length) {
-      if ($dz -gt 0) { $keys+=,@(68,32) } else { $keys+=,@(65,30) }
+    if ([math]::Abs($side) -gt .30*$length) {
+      if ($side -gt 0) { $keys+=,@(68,32) } else { $keys+=,@(65,30) }
     }
+    $before=$state.actor.position
     foreach ($k in $keys) {
-      [RiverInput]::PostMessage($gameWindow,0x100,[UIntPtr]$k[0],[IntPtr](1+($k[1] -shl 16))) | Out-Null
+      [RiverInput]::keybd_event([byte]$k[0],[byte]$k[1],0,[UIntPtr]::Zero)
     }
-    try { Start-Sleep -Milliseconds ([int][math]::Clamp($length*135,50,135)) }
+    try { Start-Sleep -Milliseconds ([int][math]::Clamp($length*125,60,145)) }
     finally {
       foreach ($k in $keys) {
-        [RiverInput]::PostMessage($gameWindow,0x101,[UIntPtr]$k[0],[IntPtr](-1073741823+($k[1] -shl 16))) | Out-Null
+        [RiverInput]::keybd_event([byte]$k[0],[byte]$k[1],2,[UIntPtr]::Zero)
       }
     }
     Start-Sleep -Milliseconds 170
     $state=Capture-ProblemFrame
+    Write-Host "Bridge sample from $before to $($state.actor.position), yaw=$yaw target=$gx,$gz native=$($keys -join ',')"
     if ($state.actor.state -ne 'land') { throw "Left the deck at $($state.actor.position), target $gx,$gz" }
   }
   throw "Bridge approach stalled at $($state.actor.position), target $gx,$gz"
