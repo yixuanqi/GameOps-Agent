@@ -71,8 +71,9 @@ def run_route(mode,out,walk,turn,last,display,xt,x):
         else:
             pitch(angle)
         for side in ([-1] if direct else [1] if east else [1,-1]):
-            walk(tx+side*2.1,tz+2.1)
-            walk(tx+side*1.4,tz+.65)
+            if not east or not stations:
+                walk(tx+side*2.1,tz+2.1)
+                walk(tx+side*1.4,tz+.65)
             goal=-math.pi/2 if side==1 else math.pi/2
             if not control or abs(math.remainder(goal-float(last()[2]),math.tau))>.06:
                 turn(goal)
@@ -84,6 +85,8 @@ def run_route(mode,out,walk,turn,last,display,xt,x):
                 time.sleep(1)
         if not east:
             walk(tx-2.4 if direct else tx,tz+2.6)
+    if east:
+        walk(tx+3.7,tz+.65)
     walk(tx+3.7,tz+3.3)
     with (out/"continuity.csv").open() as trace:
         frames=list(csv.DictReader(trace))
