@@ -29,13 +29,46 @@ def run_route(mode,out,walk,turn,last,display,xt,x):
         time.sleep(.6)
         assert abs(actual()-goal)<.13,(actual(),goal)
 
+    def set_control_pitch(goal):
+        def angles():
+            row=(out/"continuity.csv").read_text().splitlines()[-1].split(",")
+            return float(row[9]),float(row[14])
+        if abs(angles()[0]-goal)<.025:
+            return
+        xt.XTestFakeMotionEvent(display,0,480,270,0)
+        x.XSync(display,0)
+        time.sleep(.3)
+        xt.XTestFakeButtonEvent(display,1,1,0)
+        x.XSync(display,0)
+        try:
+            for _ in range(35):
+                _,requested=angles()
+                error=goal-requested
+                if abs(error)<.025:
+                    break
+                dy=max(-20,min(20,round(error/.008)))
+                xt.XTestFakeRelativeMotionEvent(display,0,dy,0)
+                x.XSync(display,0)
+                deadline=time.monotonic()+2
+                while time.monotonic()<deadline and abs(angles()[1]-requested)<.001:
+                    time.sleep(.04)
+        finally:
+            xt.XTestFakeButtonEvent(display,1,0,0)
+            x.XSync(display,0)
+        deadline=time.monotonic()+6
+        while time.monotonic()<deadline and abs(angles()[0]-goal)>.035:
+            time.sleep(.05)
+        assert abs(angles()[0]-goal)<.06,(goal,angles())
+
     direct=mode=="woods_west"
     east=mode=="woods_east"
     control=mode=="woods_control" or east
     angles=[.32,.1,.7] if control else [.1 if direct else .18]
     stations=[]
     for angle in angles:
-        if angle!=.32:
+        if control:
+            set_control_pitch(angle)
+        else:
             pitch(angle)
         for side in ([-1] if direct else [1] if east else [1,-1]):
             walk(tx+side*2.1,tz+2.1)

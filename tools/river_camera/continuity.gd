@@ -98,7 +98,7 @@ void fragment(){
 	water_copy.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	water.layers=HERO
 	log_file=FileAccess.open(directory+"/continuity.csv",FileAccess.WRITE)
-	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_or_wading_block,chest_reference,state,water_pixels,pitch,yaw,slime_x,slime_z,hp")
+	log_file.store_line("ms,x,z,hero_pixels,ground_pixels,ground_or_wading_block,chest_reference,state,water_pixels,pitch,yaw,slime_x,slime_z,hp,requested_pitch")
 	RenderingServer.frame_pre_draw.connect(prepare_frame)
 	RenderingServer.frame_post_draw.connect(read_frame)
 
@@ -161,7 +161,7 @@ func read_frame():
 		worst_score=score
 		root_image().save_png(directory+"/worst-clean.png")
 		vp.get_texture().get_image().save_png(directory+"/worst-id.png")
-	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso),world.hero.state,water,world.orbit_camera.view_pitch,world.orbit_camera.view_yaw,world.guards[0].position.x,world.guards[0].position.z,world.guards[0].hp]))
+	log_file.store_csv_line(PackedStringArray([Time.get_ticks_msec(),world.hero.position.x,world.hero.position.z,visible,ground,int(block),int(torso),world.hero.state,water,world.orbit_camera.view_pitch,world.orbit_camera.view_yaw,world.guards[0].position.x,world.guards[0].position.z,world.guards[0].hp,world.orbit_camera.pitch]))
 	log_file.flush()
 	count+=1
 
