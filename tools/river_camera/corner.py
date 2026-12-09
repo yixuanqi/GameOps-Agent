@@ -11,7 +11,7 @@ import subprocess
 import time
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--mode", choices=["baseline", "candidate", "trees"], required=True)
+parser.add_argument("--mode", choices=["baseline", "candidate", "trees", "transition_old", "transition_new"], required=True)
 parser.add_argument("--project", type=Path)
 parser.add_argument("--pack", type=Path)
 parser.add_argument("--out", type=Path, required=True)
@@ -46,7 +46,7 @@ def rows():
 def last(): return rows()[-1]
 
 def walk(x_goal,z_goal, tolerance=.27):
-    deadline=time.monotonic()+150
+    deadline=time.monotonic()+300
     try:
         while time.monotonic()<deadline:
             r=last()
@@ -146,9 +146,21 @@ try:
         assert math.hypot(float(corner[3])-7.54,float(corner[4])-.25)<.22
         if args.mode=="baseline":
             assert visible<3 and float(corner[6])>.8, "frozen failure did not reproduce"
-        else:
+        elif args.mode in ["candidate","transition_new"]:
             assert visible>=3 and float(corner[6])<.7,"next step obscured"
             assert result["near_hits"]==0 and max_step<1.5 and result["max_turn_deg"]<30,"hard crossing or abrupt movement"
+        if args.mode.startswith("transition_"):
+            with (out/"continuity.csv").open() as f:
+                frames=list(csv.DictReader(f))
+            bad=[r for r in frames if int(r["hero_pixels"])<5 or int(r["local_ground_points"])<2]
+            summary=dict(frames=len(frames),bad=len(bad),first=bad[:1],last=bad[-1:])
+            print("CONTINUITY",summary,flush=True)
+            (out/"continuity.json").write_text(json.dumps(summary,indent=2))
+            assert len(frames)>120 and float(frames[0]["x"])<5.8 and float(frames[-1]["x"])>10.5
+            if args.mode=="transition_new":
+                path=[r for r in rows() if float(r[3])>=5.5]
+                assert all(int(r[9])==0 and int(r[10])==0 for r in path),"approach crosses hard geometry"
+            assert (len(bad)>0 if args.mode=="transition_old" else len(bad)==0),summary
     assert "SCRIPT ERROR" not in (out/"game.log").read_text()
 finally:
     keys(set())

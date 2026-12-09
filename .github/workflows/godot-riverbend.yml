@@ -260,6 +260,20 @@ jobs:
           xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode baseline --project "$old" --out "$result/baseline"
           xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode candidate --project river_lab --out "$result/candidate"
           xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode trees --project river_lab --out "$result/trees"
+      - name: Compare every rendered frame from the mill bank to open ground
+        run: |
+          set -euo pipefail
+          prior=cf986d39b1bd943cbce7b8a49784cc806c349f95
+          git fetch --depth=1 origin "$prior"
+          old="$RUNNER_TEMP/transition-prior"
+          cp -a river_lab "$old"
+          git show "$prior:river_lab/scripts/third_person_camera_rig.gd" > "$old/scripts/third_person_camera_rig.gd"
+          git diff --exit-code "$prior" HEAD -- river_lab/scripts/river_mill_walk.gd
+          result="$RUNNER_TEMP/camera-review/transition"
+          mkdir -p "$result"
+          printf '%s\n' "$prior" "$GITHUB_SHA" > "$result/revisions.txt"
+          xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode transition_old --project "$old" --out "$result/before"
+          xvfb-run -a -s '-screen 0 960x540x24' python tools/river_camera/corner.py --mode transition_new --project river_lab --out "$result/after"
       - name: Orbit and walk twice at the trees, bridge and rock
         run: |
           export CAMERA_DIR="$RUNNER_TEMP/camera-review" LIBGL_ALWAYS_SOFTWARE=1

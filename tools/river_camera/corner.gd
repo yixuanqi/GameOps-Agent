@@ -22,6 +22,10 @@ func begin():
 	for body in world.orbit_camera.tree_bodies:
 		var d: float=body.position.distance_to(world.guards[0].position)
 		if d<best:best=d;location=body.global_position
+	if OS.get_environment("CORNER_MODE") in ["transition_old","transition_new"]:
+		var monitor=load(get_script().resource_path.get_base_dir()+"/continuity.gd").new()
+		world.add_child(monitor)
+		monitor.setup(world,obs_dir)
 	physics_frame.connect(sample)
 
 func sample():

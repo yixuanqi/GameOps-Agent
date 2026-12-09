@@ -203,7 +203,7 @@ var settling_building_view := false
 var building_zone := SphereShape3D.new()
 const SHELL_MASK := 1 << 8
 
-func building_view(delta:float,anchor:Vector3,base:Vector3,radial:Vector3)->Vector3:
+func building_view(delta:float,anchor:Vector3,base:Vector3,_radial:Vector3)->Vector3:
 	var nearby := query(anchor)
 	if building_zone.radius != 3.0: building_zone.radius = 3.0
 	nearby.shape = building_zone
@@ -220,11 +220,26 @@ func building_view(delta:float,anchor:Vector3,base:Vector3,radial:Vector3)->Vect
 		if roof[0]<1.0:
 			roof_blocks=true
 			base = anchor + toward_base*maxf(0.0,roof[0]-.02/maxf(.02,toward_base.length()))
-	var desired_lift := 1.0-smoothstep(1.1,3.6,anchor.distance_to(base)) if close_to_building else 0.0
-	building_lift = move_toward(building_lift,desired_lift,delta*(5.0 if desired_lift>building_lift else 2.2))
+	# Obtain the outward horizontal direction at the nearest wall of the mill.
+	# Starting this change on approach keeps the eye outside the eave during a drag.
+	var outward := Vector3.ZERO
+	var wall_distance := INF
+	if close_to_building:
+		for contact in space.intersect_shape(nearby,8):
+			var body := contact.collider as StaticBody3D
+			if not body or not (body.collision_layer & 2): continue
+			var shape := body.get_child(0) as CollisionShape3D
+			if not shape or not shape.shape is BoxShape3D: continue
+			var local := shape.to_local(anchor)
+			var half_size: Vector3 = shape.shape.size*.5
+			var gap := Vector3(local.x-clampf(local.x,-half_size.x,half_size.x),0,local.z-clampf(local.z,-half_size.z,half_size.z))
+			wall_distance = gap.length()
+			outward = (shape.global_basis*gap).normalized()
+	var desired_lift := 1.0-smoothstep(1.2,2.8,wall_distance)
+	building_lift = move_toward(building_lift,desired_lift,delta*3.0)
 	if building_lift <= 0.0 and not settling_building_view and not roof_blocks: return base
 	settling_building_view = true
-	var raised := anchor + Vector3.UP*3.6 - radial*.70
+	var raised := anchor + Vector3.UP*2.45 + outward*2.7
 	var motion := base.lerp(raised,building_lift)-anchor
 	var check := query(anchor,motion)
 	check.collision_mask |= SHELL_MASK
@@ -289,7 +304,7 @@ func update(delta:float,aim:bool,freeze_angles:bool=false)->void:
 		distance = minf(clearance,lerpf(distance,target,1.0-exp(-rate*delta)))
 		candidate = building_view(delta,anchor,anchor + offset * distance,radial)
 		if settling_building_view:
-			var sight := candidate - (anchor - radial*1.1*building_lift)
+			var sight := candidate - anchor
 			if sight.length_squared()>.001: offset = sight.normalized()
 		avoid_shift = Vector2.ZERO
 		recovery = 0.0
