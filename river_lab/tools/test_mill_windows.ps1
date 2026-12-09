@@ -158,18 +158,31 @@ try {
   foreach ($point in @(@(8,5.3),@(6.65,4.7),@(6.1,4.25),@(6.15,3.25),@(6.12,1.3),@(6.35,.3),@(7.54,.25))) {
     $state=Walk-ForSample $point[0] $point[1] $state
   }
-  for ($i=0;$i -lt 20;$i++) {
-    $err=[math]::IEEERemainder(.815-$state.camera.input_yaw_rad,2*[math]::PI)
-    if ([math]::Abs($err) -lt .10) { break }
-    [RiverInput]::PlaceCursor($gameWindow)
-    [RiverInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 120
-    [RiverInput]::mouse_event(1,[int][math]::Clamp(-$err/.005,-80,80),0,0,[UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 180
+  # First motion admits the drag and captures the pointer. Keep the button
+  # down so later relative device packets actually orbit the camera.
+  [RiverInput]::PlaceCursor($gameWindow)
+  Start-Sleep -Milliseconds 400
+  [RiverInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+  try {
+    $gain=.008
+    for ($i=0;$i -lt 50;$i++) {
+      $yaw=$state.camera.input_yaw_rad
+      $err=[math]::IEEERemainder(.815-$yaw,2*[math]::PI)
+      if ([math]::Abs($err) -lt .07) { break }
+      $dx=[int][math]::Clamp([math]::Round(-.65*$err/$gain),-28,28)
+      if ($dx -eq 0) { $dx=-[math]::Sign($err) }
+      [RiverInput]::mouse_event(1,$dx,0,0,[UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 180
+      $state=Capture-ProblemFrame
+      $change=[math]::IEEERemainder($state.camera.input_yaw_rad-$yaw,2*[math]::PI)
+      Write-Output "Mill orbit sample $i yaw=$($state.camera.input_yaw_rad) dx=$dx"
+      if ([math]::Abs($change) -gt .001) { $gain=[math]::Clamp([math]::Abs($change/$dx),.002,.08) }
+    }
+  } finally {
     [RiverInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 350
-    $state=Capture-ProblemFrame
   }
+  Start-Sleep -Milliseconds 700
+  $state=Capture-ProblemFrame
   if ([math]::Abs(.815-$state.camera.input_yaw_rad) -gt .12) { throw 'Native mill orbit missing' }
   if ($state.camera.aim_mode -or $state.mill_running -or $state.channel_repaired) { throw 'Unexpected gameplay state in issue frame' }
   $id=$state.id
