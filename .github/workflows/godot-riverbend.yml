@@ -105,6 +105,8 @@ jobs:
           old="$old/river_lab"
           cp -a river_lab/assets/. "$old/assets/"
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          # Serialize asset import in the historical comparison checkout (Godot 4.5.2 editor).
+          printf '\n[editor]\nimport/use_multiple_threads=false\n' >> "$old/project.godot"
           "$GODOT_BIN" --headless --path "$old" --editor --import
           out="$RUNNER_TEMP/bridge-end"
           mkdir -p "$out"
@@ -321,6 +323,8 @@ jobs:
           old="$RUNNER_TEMP/corner-baseline/river_lab"
           cp -a river_lab/assets/. "$old/assets/"
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          # Serialize asset import in the historical comparison checkout (Godot 4.5.2 editor).
+          printf '\n[editor]\nimport/use_multiple_threads=false\n' >> "$old/project.godot"
           "$GODOT_BIN" --headless --path "$old" --editor --import
           result="$RUNNER_TEMP/camera-review/corner"
           mkdir -p "$result"
@@ -338,6 +342,8 @@ jobs:
           old="$old/river_lab"
           cp -a river_lab/assets/. "$old/assets/"
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          # Serialize asset import in the historical comparison checkout (Godot 4.5.2 editor).
+          printf '\n[editor]\nimport/use_multiple_threads=false\n' >> "$old/project.godot"
           "$GODOT_BIN" --headless --path "$old" --editor --import
           result="$RUNNER_TEMP/camera-review/transition"
           mkdir -p "$result"
@@ -354,6 +360,8 @@ jobs:
           old="$old/river_lab"
           cp -a river_lab/assets/. "$old/assets/"
           sed -i 's@res://scenes/river_playable.tscn@res://scenes/flour_morning.tscn@' "$old/project.godot"
+          # Serialize asset import in the historical comparison checkout (Godot 4.5.2 editor).
+          printf '\n[editor]\nimport/use_multiple_threads=false\n' >> "$old/project.godot"
           "$GODOT_BIN" --headless --path "$old" --editor --import
           result="$RUNNER_TEMP/camera-review/forest"
           mkdir -p "$result"

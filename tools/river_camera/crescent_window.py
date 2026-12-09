@@ -81,7 +81,16 @@ def run_route(mode, out, walk, turn, key, last):
                 (-12.12,10.58),(-11.60,11.70),(-10.55,12.58),(-9.2,12.98),(-7.9,12.72)]:
         walk(x,z)
     mark("reverse")
+    # Return to the same village viewpoint by the original direct route.
+    turn(-.25)
+    walk(-8.35,9.05)
+    walk(-9.05,6.85)
+    mark("high_return")
     rows=samples()
+    shortcut=[r for r in rows if marks["reverse"]<=int(r["ms"])<=marks["high_return"]]
+    assert all(r["state"]=="land" for r in shortcut)
+    assert shortcut[-1]["meal"] == ("2" if flour else "0")
+
     trip=[r for r in rows if marks["pond"]<=int(r["ms"])<=marks["reverse"]]
     assert all(r["state"]=="land" for r in trip)
     assert all((r["pond"]=="true")==wet and (r["mill"]=="true")==flour for r in trip)
